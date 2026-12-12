@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ABDEXamin4tor Side Panel</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="../icons/icon-48.png" alt="ABDEXamin4tor" width="24" height="24" />
+        <div>
+          <div class="brand-name">ABDEXamin4tor</div>
+          <div class="brand-host" id="sp-host">Cargando...</div>
+        </div>
+      </div>
+      <div class="legend" id="sp-engine-legend"></div>
+    </header>
+
+    <nav class="tabs">
+      <button type="button" class="tab-btn active" data-tab="analysis">Análisis</button>
+      <button type="button" class="tab-btn" data-tab="settings">Ajustes</button>
+    </nav>
+
+    <main class="content">
+      <section id="tab-analysis" class="tab-panel">
+        <div class="toolbar">
+          <button type="button" class="btn primary" id="sp-analyze-btn"></button>
+          <button type="button" class="btn secondary" id="sp-clear-btn"></button>
+        </div>
+
+        <div class="card compact">
+          <div class="quota-bar">
+            <span class="card-title">Motores a ejecutar</span>
+            <span class="quota-badge" id="sp-quota-badge">0 peticiones / análisis</span>
+          </div>
+          <div class="engine-toggle-grid" id="sp-engine-selector"></div>
+          <div class="quota-warn hidden" id="sp-quota-warn"></div>
+        </div>
+
+        <label class="toggle-card">
+          <div>
+            <div class="toggle-title">Incluir captura de pantalla</div>
+            <div class="toggle-sub">Envía imagen de la pestaña junto al texto DOM</div>
+          </div>
+          <input type="checkbox" id="sp-shot-toggle" />
+        </label>
+
+        <div class="meta-strip" id="sp-meta-strip"></div>
+
+        <div id="sp-results-area" class="results-area"></div>
+      </section>
+
+      <section id="tab-settings" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-title">Claves de API (locales)</div>
+          <label class="field">
+            <span>Modo de verificación al pulsar "Probar"</span>
+            <select id="sp-test-mode">
+              <option value="key">Solo comprobar clave (0 tokens)</option>
+              <option value="live">Prueba real (ejecuta 1 consulta al modelo)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>GEMINI_API_KEY (Decision 1 y Gemini 4 Hydrogen)</span>
+            <div class="secret-row">
+              <input type="password" id="sp-gemini-key" placeholder="AIza..." autocomplete="off" />
+              <button type="button" class="mini-btn eye-btn" data-target="sp-gemini-key"></button>
+              <button type="button" class="mini-btn test-btn" id="sp-test-gemini-btn">Probar</button>
+            </div>
+          </label>
+          <div class="key-test-status hidden" id="sp-gemini-test-status"></div>
+
+          <label class="field">
+            <span>Proveedor Jev (opcional)</span>
+            <select id="sp-jev-provider"></select>
+          </label>
+          <label class="field">
+            <span>API Key para Jev (OpenRouter / Vercel AI Gateway / TypeSafe)</span>
+            <div class="secret-row">
+              <input type="password" id="sp-typesafe-key" placeholder="sk-or-v1-... / vck_... / jv_live_..." autocomplete="off" />
+              <button type="button" class="mini-btn eye-btn" data-target="sp-typesafe-key"></button>
+              <button type="button" class="mini-btn test-btn" id="sp-test-jev-btn">Probar</button>
+            </div>
+          </label>
+          <div class="key-test-status hidden" id="sp-jev-test-status"></div>
+
+          <label class="field">
+            <span>Modelo Jev (vacío = automático según proveedor)</span>
+            <input type="text" id="sp-jev-model" placeholder="typesafe/jev-1.14 o typesafe-ai/jev" />
+          </label>
+          <label class="field" id="sp-typesafe-url-wrap">
+            <span>Endpoint TypeSafe directo (solo si no usas OpenRouter, Vercel ni jv_live_)</span>
+            <input type="url" id="sp-typesafe-url" placeholder="https://api.typesafe.ai/v1/systemone" />
+          </label>
+          <div class="save-row">
+            <button type="button" class="btn primary small" id="sp-save-keys-btn">Guardar claves</button>
+            <span class="feedback" id="sp-keys-feedback"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Motores de análisis</div>
+          <label class="check-row">
+            <span><span class="swatch" style="background:#5b8def"></span>Gemini Decision 1 <em id="key-badge-d1"></em></span>
+            <input type="checkbox" id="sp-eng-d1" />
+          </label>
+          <label class="check-row">
+            <span><span class="swatch" style="background:#9b72cf"></span>Jev (TypeSafe AI) <em id="key-badge-jev"></em></span>
+            <input type="checkbox" id="sp-eng-jev" />
+          </label>
+          <label class="check-row">
+            <span><span class="swatch" style="background:#3ba99c"></span>Gemini 4 Hydrogen <em id="key-badge-h4"></em></span>
+            <input type="checkbox" id="sp-eng-h4" />
+          </label>
+          <label class="field">
+            <span>ID modelo de razonamiento Gemini (Interactions v1)</span>
+            <input type="text" id="sp-reasoning-model" list="sp-reasoning-models" placeholder="gemini-4-hydrogen" />
+            <datalist id="sp-reasoning-models"></datalist>
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Interfaz y comportamiento</div>
+          <label class="field">
+            <span>Modo de visualización</span>
+            <select id="sp-ui-mode">
+              <option value="both">Ambos (Panel flotante + Side Panel)</option>
+              <option value="floating">Solo panel flotante</option>
+              <option value="sidepanel">Solo Side Panel</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Umbral de confianza para consenso alto: <strong id="sp-thresh-label">80%</strong></span>
+            <input type="range" id="sp-thresh-range" min="50" max="99" value="80" />
+          </label>
+          <label class="check-row">
+            <span>Re-analizar automáticamente al cambiar pregunta (SPA)</span>
+            <input type="checkbox" id="sp-spa-toggle" />
+          </label>
+          <div class="hint">En capa gratuita de Google AI Studio, activar varios motores con re-análisis SPA puede alcanzar el límite de peticiones por minuto (RPM).</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Selector Visual por dominio</div>
+          <div class="hint" id="sp-selector-info">Sin selectores guardados (detección automática).</div>
+          <div class="toolbar">
+            <button type="button" class="btn secondary" id="sp-picker-btn"></button>
+            <button type="button" class="btn secondary" id="sp-reset-sel-btn">Resetear</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

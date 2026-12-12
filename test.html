@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mock de Examen - Prueba de Extensión</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --success: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    .exam-wrapper {
+      width: 100%;
+      max-width: 720px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 14px 20px;
+      border-radius: 12px;
+      margin-bottom: 20px;
+    }
+
+    .badge {
+      background: rgba(59, 130, 246, 0.15);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .security-controls {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .question-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+    }
+
+    .q-type {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #38bdf8;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .q-title {
+      font-size: 20px;
+      line-height: 1.45;
+      margin: 0 0 18px 0;
+      font-weight: 600;
+    }
+
+    .q-visual {
+      margin-bottom: 20px;
+      padding: 16px;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .options-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .option-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .option-item:hover {
+      border-color: var(--accent);
+      background: rgba(59, 130, 246, 0.08);
+    }
+
+    .option-item input {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .option-text {
+      font-size: 16px;
+      line-height: 1.4;
+    }
+
+    .footer-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 24px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+    }
+
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    button:hover {
+      background: var(--accent-hover);
+    }
+
+    button.secondary {
+      background: #334155;
+    }
+
+    button.secondary:hover {
+      background: #475569;
+    }
+
+    .result-banner {
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 10px;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      color: #86efac;
+      display: none;
+    }
+
+    /* Clase opcional para probar el escáner de seguridad */
+    body.strict-mode .question-card {
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="exam-wrapper">
+    <!-- Barra superior con simulador de seguridad -->
+    <div class="topbar">
+      <div>
+        <span class="badge" id="progress-badge">Pregunta 1 de 3</span>
+      </div>
+      <label class="security-controls">
+        <input type="checkbox" id="toggle-security" />
+        Simular vigilancia estricta (bloqueo copia + blur)
+      </label>
+    </div>
+
+    <!-- Contenedor principal SPA de la pregunta -->
+    <main class="question-card" id="question-container">
+      <div class="q-type" id="q-type">Opción única (modo choice)</div>
+      <h1 class="q-title" id="q-title">Cargando...</h1>
+      <div class="q-visual" id="q-visual" style="display: none;"></div>
+      <div class="options-list" id="options-list"></div>
+
+      <div class="footer-actions">
+        <button type="button" class="secondary" id="prev-btn">← Anterior</button>
+        <button type="button" id="next-btn">Siguiente →</button>
+      </div>
+
+      <div class="result-banner" id="result-banner"></div>
+    </main>
+  </div>
+
+  <script>
+    const QUESTIONS = [
+      {
+        id: 1,
+        typeLabel: 'Pregunta 1 · Opción única (modo choice)',
+        multi: false,
+        text: 'En arquitectura de redes TCP/IP, ¿qué protocolo de la capa de transporte garantiza la entrega ordenada y sin errores de los paquetes mediante acuses de recibo (ACK)?',
+        visualSvg: null,
+        options: [
+          'UDP (User Datagram Protocol)',
+          'TCP (Transmission Control Protocol)',
+          'ICMP (Internet Control Message Protocol)',
+          'ARP (Address Resolution Protocol)'
+        ],
+        correct: [1]
+      },
+      {
+        id: 2,
+        typeLabel: 'Pregunta 2 · Selección múltiple (modo noul)',
+        multi: true,
+        text: 'Selecciona TODAS las afirmaciones que sean verdaderas respecto a las características de HTTP/2 y HTTP/3:',
+        visualSvg: null,
+        options: [
+          'HTTP/3 utiliza QUIC sobre UDP en lugar de TCP para evitar el bloqueo de cabecera (Head-of-Line blocking) a nivel de transporte.',
+          'HTTP/2 permite la multiplexación de múltiples flujos (streams) sobre una única conexión TCP.',
+          'HTTP/2 envía todas sus cabeceras en texto plano sin compresión alguna.',
+          'Tanto HTTP/2 como HTTP/3 soportan cifrado TLS.'
+        ],
+        correct: [0, 1, 3]
+      },
+      {
+        id: 3,
+        typeLabel: 'Pregunta 3 · Multimodal con gráfico (activar captura de pantalla)',
+        multi: false,
+        text: 'Observa el siguiente circuito lógico con puertas digitales. Si las entradas son A = 1, B = 0 y C = 1, ¿cuál es el valor de la salida final Q?',
+        visualSvg: `
+          <svg width="440" height="150" viewBox="0 0 440 150" xmlns="http://www.w3.org/2000/svg">
+            <rect width="440" height="150" rx="8" fill="#0f172a"/>
+            <!-- Entradas -->
+            <text x="18" y="38" fill="#38bdf8" font-size="14" font-weight="bold">A = 1</text>
+            <text x="18" y="78" fill="#f472b6" font-size="14" font-weight="bold">B = 0</text>
+            <text x="18" y="124" fill="#38bdf8" font-size="14" font-weight="bold">C = 1</text>
+
+            <!-- Líneas a puerta AND -->
+            <line x1="65" y1="34" x2="130" y2="34" stroke="#94a3b8" stroke-width="2"/>
+            <line x1="65" y1="74" x2="130" y2="74" stroke="#94a3b8" stroke-width="2"/>
+
+            <!-- Puerta AND -->
+            <path d="M130,22 L165,22 A28,32 0 0,1 165,86 L130,86 Z" fill="#1e293b" stroke="#60a5fa" stroke-width="2.5"/>
+            <text x="142" y="59" fill="#e2e8f0" font-size="12" font-weight="bold">AND</text>
+
+            <!-- Salida AND a OR -->
+            <line x1="193" y1="54" x2="260" y2="54" stroke="#94a3b8" stroke-width="2"/>
+            <line x1="65" y1="120" x2="215" y2="120" stroke="#94a3b8" stroke-width="2"/>
+            <line x1="215" y1="120" x2="215" y2="94" stroke="#94a3b8" stroke-width="2"/>
+            <line x1="215" y1="94" x2="260" y2="94" stroke="#94a3b8" stroke-width="2"/>
+
+            <!-- Puerta OR -->
+            <path d="M255,42 Q275,74 255,106 Q305,106 325,74 Q305,42 255,42 Z" fill="#1e293b" stroke="#a855f7" stroke-width="2.5"/>
+            <text x="276" y="78" fill="#e2e8f0" font-size="12" font-weight="bold">OR</text>
+
+            <!-- Salida final Q -->
+            <line x1="325" y1="74" x2="385" y2="74" stroke="#22c55e" stroke-width="2.5"/>
+            <text x="394" y="79" fill="#22c55e" font-size="16" font-weight="bold">Q = ?</text>
+          </svg>
+        `,
+        options: [
+          'Q = 0, porque A AND B da 0 y anula el resto del circuito.',
+          'Q = 1, porque aunque (A AND B) = 0, la puerta OR recibe C = 1.',
+          'Q = indeterminado (alta impedancia).',
+          'Q = 0, porque la puerta OR requiere que ambas entradas sean 1.'
+        ],
+        correct: [1]
+      }
+    ];
+
+    let currentIndex = 0;
+    const userAnswers = {};
+
+    const titleEl = document.getElementById('q-title');
+    const typeEl = document.getElementById('q-type');
+    const visualEl = document.getElementById('q-visual');
+    const optionsEl = document.getElementById('options-list');
+    const badgeEl = document.getElementById('progress-badge');
+    const prevBtn = document.getElementById('prev-btn');
+    const nextBtn = document.getElementById('next-btn');
+    const bannerEl = document.getElementById('result-banner');
+
+    function renderQuestion() {
+      const q = QUESTIONS[currentIndex];
+      badgeEl.textContent = `Pregunta ${currentIndex + 1} de ${QUESTIONS.length}`;
+      typeEl.textContent = q.typeLabel;
+      titleEl.textContent = q.text;
+      bannerEl.style.display = 'none';
+
+      if (q.visualSvg) {
+        visualEl.innerHTML = q.visualSvg;
+        visualEl.style.display = 'flex';
+      } else {
+        visualEl.innerHTML = '';
+        visualEl.style.display = 'none';
+      }
+
+      optionsEl.innerHTML = '';
+      const saved = userAnswers[q.id] || [];
+
+      q.options.forEach((optText, idx) => {
+        const label = document.createElement('label');
+        label.className = 'option-item';
+
+        const input = document.createElement('input');
+        input.type = q.multi ? 'checkbox' : 'radio';
+        input.name = `question_${q.id}`;
+        input.value = String(idx);
+        input.checked = saved.includes(idx);
+        input.addEventListener('change', () => {
+          if (q.multi) {
+            const checked = Array.from(optionsEl.querySelectorAll('input:checked')).map((el) =>
+              Number(el.value)
+            );
+            userAnswers[q.id] = checked;
+          } else {
+            userAnswers[q.id] = [idx];
+          }
+        });
+
+        const span = document.createElement('span');
+        span.className = 'option-text';
+        span.textContent = optText;
+        label.appendChild(input);
+        label.appendChild(span);
+        optionsEl.appendChild(label);
+      });
+
+      prevBtn.disabled = currentIndex === 0;
+      prevBtn.style.opacity = currentIndex === 0 ? '0.45' : '1';
+      nextBtn.textContent = currentIndex === QUESTIONS.length - 1 ? 'Finalizar test' : 'Siguiente →';
+    }
+
+    prevBtn.addEventListener('click', () => {
+      if (currentIndex > 0) {
+        currentIndex--;
+        renderQuestion();
+      }
+    });
+
+    nextBtn.addEventListener('click', () => {
+      if (currentIndex < QUESTIONS.length - 1) {
+        currentIndex++;
+        renderQuestion();
+      } else {
+        let score = 0;
+        QUESTIONS.forEach((q) => {
+          const ans = (userAnswers[q.id] || []).slice().sort().join(',');
+          const cor = q.correct.slice().sort().join(',');
+          if (ans === cor) score++;
+        });
+        bannerEl.style.display = 'block';
+        bannerEl.textContent = `Test completado: ${score} de ${QUESTIONS.length} respuestas correctas.`;
+      }
+    });
+
+    // Simulador opcional de medidas anti-copia para probar el comportamiento de la página
+    const securityCheckbox = document.getElementById('toggle-security');
+    function blockCopy(e) {
+      if (securityCheckbox.checked) e.preventDefault();
+    }
+    function onBlur() {
+      if (securityCheckbox.checked) {
+        console.warn('[Mock Examen] Pérdida de foco detectada');
+      }
+    }
+    securityCheckbox.addEventListener('change', (e) => {
+      if (e.target.checked) {
+        document.body.classList.add('strict-mode');
+        document.addEventListener('copy', blockCopy);
+        document.addEventListener('contextmenu', blockCopy);
+        window.addEventListener('blur', onBlur);
+      } else {
+        document.body.classList.remove('strict-mode');
+        document.removeEventListener('copy', blockCopy);
+        document.removeEventListener('contextmenu', blockCopy);
+        window.removeEventListener('blur', onBlur);
+      }
+    });
+
+    renderQuestion();
+  </script>
+</body>
+</html>

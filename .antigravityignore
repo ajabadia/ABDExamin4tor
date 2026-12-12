@@ -1,0 +1,26 @@
+# Secrets & keys
+.env
+.env.*
+*.pem
+*.key
+
+# Dependencies & build output
+node_modules/
+dist/
+build/
+*.zip
+*.crx
+package-lock.json
+
+# Browser profiles, test artifacts & logs
+perfil_navegador/
+playwright-report/
+test-results/
+coverage/
+*.log
+*.tmp
+
+# VCS & OS clutter
+.git/
+.DS_Store
+Thumbs.db

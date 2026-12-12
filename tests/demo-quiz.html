@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ABDEXamin4tor — Cuestionario Demo SPA</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0f172a;
+      color: #f1f5f9;
+      display: flex;
+      justify-content: center;
+      padding: 40px 16px;
+    }
+    .container {
+      width: 100%;
+      max-width: 720px;
+    }
+    .quiz-card {
+      background: #1e293b;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.15);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+    }
+    .subtitle {
+      margin: 0 0 24px;
+      color: #94a3b8;
+      font-size: 14px;
+    }
+    .question-box {
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .question-text {
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 1.45;
+      margin: 0 0 16px;
+    }
+    .chart-wrap {
+      margin: 12px 0 18px;
+      padding: 12px;
+      background: #131c31;
+      border-radius: 10px;
+      text-align: center;
+    }
+    .options {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .option-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      background: #1e293b;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .option-item:hover {
+      border-color: #3b82f6;
+    }
+    .nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 20px;
+    }
+    .btn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 9px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn.secondary {
+      background: #334155;
+    }
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <div class="quiz-card">
+      <div class="badge" id="q-counter">Pregunta 1 de 4</div>
+      <h1>Cuestionario SPA de prueba para ABDEXamin4tor</h1>
+      <p class="subtitle">Cambia de pregunta sin recargar la página para probar detección DOM, modo noul, cálculo y captura visual.</p>
+
+      <section class="question-box" id="question-container">
+        <div class="question-text" id="question-text"></div>
+        <div class="chart-wrap" id="chart-wrap" hidden></div>
+        <div class="options" id="options-list"></div>
+      </section>
+
+      <div class="nav">
+        <button class="btn secondary" id="prev-btn">← Anterior</button>
+        <button class="btn" id="next-btn">Siguiente →</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const QUESTIONS = [
+      {
+        type: 'radio',
+        tag: 'Opción única (choice)',
+        text: '¿Qué código de estado HTTP indica que el cliente ha superado el límite de peticiones por minuto (Rate Limit)?',
+        options: [
+          '401 Unauthorized',
+          '404 Not Found',
+          '429 Too Many Requests',
+          '502 Bad Gateway',
+        ],
+      },
+      {
+        type: 'checkbox',
+        tag: 'Multirrespuesta (noul)',
+        text: 'Selecciona TODAS las afirmaciones verdaderas sobre Chrome Extensions Manifest V3:',
+        options: [
+          'El background script se ejecuta como Service Worker efímero.',
+          'Permite usar eval() directamente en popup.html sin sandbox.',
+          'Las APIs asíncronas de chrome.* admiten async/await.',
+          'content_scripts puede configurarse con all_frames: true.',
+        ],
+      },
+      {
+        type: 'radio',
+        tag: 'Cálculo / Lógica (ideal para comparar Decision 1 vs Hydrogen)',
+        text: 'Un servidor tarda 120 ms en responder una petición normal y 450 ms si hay fallo de caché. Si de 100 peticiones el 20% fallan caché y el resto son normales, ¿cuál es la latencia media total?',
+        options: [
+          '156 ms',
+          '186 ms',
+          '210 ms',
+          '285 ms',
+        ],
+      },
+      {
+        type: 'radio',
+        tag: 'Pregunta visual (activa "Incluir captura de pantalla")',
+        text: 'Observando el gráfico de barras de latencia mostrado arriba, ¿qué servicio presenta la menor latencia?',
+        svg: `
+          <svg width="420" height="150" viewBox="0 0 420 150" xmlns="http://www.w3.org/2000/svg">
+            <rect width="420" height="150" fill="#0f172a" rx="8" />
+            <text x="20" y="24" fill="#94a3b8" font-size="12" font-family="sans-serif">Latencia p95 (ms) — menor es mejor</text>
+            <rect x="45" y="45" width="60" height="75" fill="#3b82f6" rx="4" />
+            <text x="75" y="136" fill="#e2e8f0" font-size="11" text-anchor="middle" font-family="sans-serif">Auth (180)</text>
+            <rect x="140" y="88" width="60" height="32" fill="#22c55e" rx="4" />
+            <text x="170" y="136" fill="#e2e8f0" font-size="11" text-anchor="middle" font-family="sans-serif">Cache (45)</text>
+            <rect x="235" y="55" width="60" height="65" fill="#a855f7" rx="4" />
+            <text x="265" y="136" fill="#e2e8f0" font-size="11" text-anchor="middle" font-family="sans-serif">Billing (140)</text>
+            <rect x="330" y="38" width="60" height="82" fill="#f59e0b" rx="4" />
+            <text x="360" y="136" fill="#e2e8f0" font-size="11" text-anchor="middle" font-family="sans-serif">Search (210)</text>
+          </svg>
+        `,
+        options: [
+          'Auth',
+          'Cache',
+          'Billing',
+          'Search',
+        ],
+      },
+    ];
+
+    let index = 0;
+
+    function render() {
+      const q = QUESTIONS[index];
+      document.getElementById('q-counter').textContent = `Pregunta ${index + 1} de ${QUESTIONS.length} · ${q.tag}`;
+      document.getElementById('question-text').textContent = q.text;
+
+      const chartWrap = document.getElementById('chart-wrap');
+      if (q.svg) {
+        chartWrap.hidden = false;
+        chartWrap.innerHTML = q.svg;
+      } else {
+        chartWrap.hidden = true;
+        chartWrap.innerHTML = '';
+      }
+
+      const list = document.getElementById('options-list');
+      list.innerHTML = '';
+      q.options.forEach((optText, i) => {
+        const label = document.createElement('label');
+        label.className = 'option-item';
+        const input = document.createElement('input');
+        input.type = q.type;
+        input.name = `q_${index}`;
+        input.value = String(i);
+        const span = document.createElement('span');
+        span.textContent = optText;
+        label.appendChild(input);
+        label.appendChild(span);
+        list.appendChild(label);
+      });
+
+      document.getElementById('prev-btn').disabled = index === 0;
+      document.getElementById('next-btn').disabled = index === QUESTIONS.length - 1;
+    }
+
+    document.getElementById('prev-btn').addEventListener('click', () => {
+      if (index > 0) {
+        index--;
+        render();
+      }
+    });
+    document.getElementById('next-btn').addEventListener('click', () => {
+      if (index < QUESTIONS.length - 1) {
+        index++;
+        render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
