@@ -46,6 +46,24 @@
           <input type="checkbox" id="sp-shot-toggle" />
         </label>
 
+        <div class="shot-zone hidden" id="sp-shot-zone" tabindex="0">
+          <div class="shot-zone-head">
+            <span id="sp-shot-badge" data-i18n="shotZoneAuto">Captura</span>
+            <button type="button" class="btn secondary small hidden" id="sp-shot-clear-btn" data-i18n="shotClearBtn">Quitar</button>
+          </div>
+          <div class="shot-empty" id="sp-shot-empty" data-i18n="shotZoneEmpty">Pega una captura aquí (Ctrl+V) antes de analizar, o se capturará la pestaña automáticamente.</div>
+          <img id="sp-shot-preview" class="shot-preview hidden" alt="Captura" />
+        </div>
+
+        <label class="toggle-card">
+          <div>
+            <div class="toggle-title" data-i18n="saveToDisk">Guardar preguntas en disco</div>
+            <div class="toggle-sub" data-i18n="saveToDiskSub">Guarda pregunta, opciones y respuesta (1 archivo por pregunta)</div>
+          </div>
+          <input type="checkbox" id="sp-save-disk-toggle" />
+        </label>
+        <div class="hint hidden" id="sp-disk-status"></div>
+
         <div class="meta-strip" id="sp-meta-strip"></div>
 
         <div id="sp-results-area" class="results-area"></div>
@@ -199,6 +217,23 @@
             <input type="checkbox" id="sp-spa-toggle" />
           </label>
           <div class="hint" data-i18n="spaQuotaHint">En capa gratuita de Google AI Studio, activar varios motores con re-análisis SPA puede alcanzar el límite de peticiones por minuto (RPM).</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" data-i18n="diskCardTitle">Guardado en disco</div>
+          <label class="field">
+            <span data-i18n="saveFormatLabel">Formato de archivo</span>
+            <select id="sp-save-format">
+              <option value="md">Markdown (.md)</option>
+              <option value="json">JSON (.json)</option>
+            </select>
+          </label>
+          <div class="hint" id="sp-save-dir-info">Por defecto: Documentos / Descargas del navegador (o elige una carpeta)</div>
+          <div class="toolbar">
+            <button type="button" class="btn secondary" id="sp-pick-dir-btn" data-i18n="pickDirBtn">Elegir carpeta</button>
+            <button type="button" class="btn secondary" id="sp-clear-dir-btn" data-i18n="resetBtn">Resetear</button>
+          </div>
+          <span class="feedback" id="sp-disk-feedback"></span>
         </div>
 
         <div class="card">

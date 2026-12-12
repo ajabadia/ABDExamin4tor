@@ -20,6 +20,7 @@
       clearTitle: 'Limpiar resaltado (Esc)',
       pickerTitle: 'Selector Visual: señalar pregunta y opciones',
       includeShot: 'Incluir captura de pantalla',
+      saveToDisk: 'Guardar preguntas en disco',
       noEngine: 'Pulsa el icono de ajustes arriba para configurar una API Key o activar un motor local gratuito.',
       readyPrompt: 'Selecciona hasta {max} motores arriba y pulsa <b>Analizar (F8)</b>.',
       failedTitle: 'No se pudo completar',
@@ -47,6 +48,7 @@
       clearTitle: 'Clear highlights (Esc)',
       pickerTitle: 'Visual Picker: select question and options',
       includeShot: 'Include screenshot',
+      saveToDisk: 'Save questions to disk',
       noEngine: 'Click the settings icon above to add an API Key or enable a free local engine.',
       readyPrompt: 'Select up to {max} engines above and click <b>Analyze (F8)</b>.',
       failedTitle: 'Analysis failed',
@@ -121,6 +123,7 @@
       confidenceThreshold: 80,
       includeScreenshot: false,
       autoAnalyzeOnChange: false,
+      saveToDisk: false,
     },
     hasGeminiKey: false,
     hasTypesafeKey: false,
@@ -906,6 +909,7 @@
     }
 
     const noGreenEngine = !hasGreenEngine();
+    const saveToDisk = Boolean(publicState.settings?.saveToDisk);
 
     return `
       <div class="actions-row">
@@ -928,6 +932,10 @@
       <label class="toggle-row">
         <span>${escapeHtml(tr('includeShot'))}</span>
         <input type="checkbox" id="abde-shot-toggle" ${includeShot ? 'checked' : ''} />
+      </label>
+      <label class="toggle-row">
+        <span>${escapeHtml(tr('saveToDisk'))}</span>
+        <input type="checkbox" id="abde-save-disk-toggle" ${saveToDisk ? 'checked' : ''} />
       </label>
       ${resultHtml}
     `;
@@ -1005,6 +1013,9 @@
     });
     shadow.getElementById('abde-shot-toggle')?.addEventListener('change', (e) => {
       savePartialSettings({ includeScreenshot: e.target.checked });
+    });
+    shadow.getElementById('abde-save-disk-toggle')?.addEventListener('change', (e) => {
+      savePartialSettings({ saveToDisk: e.target.checked });
     });
   }
 

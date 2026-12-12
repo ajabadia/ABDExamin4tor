@@ -81,7 +81,14 @@ async function setTabResult(tabId, result) {
   } else {
     map[String(tabId)] = result;
   }
-  await chrome.storage.session.set({ [TAB_RESULTS_KEY]: map });
+  try {
+    await chrome.storage.session.set({ [TAB_RESULTS_KEY]: map });
+  } catch {
+    if (result && result.screenshotBase64) {
+      map[String(tabId)] = { ...result, screenshotBase64: null };
+      await chrome.storage.session.set({ [TAB_RESULTS_KEY]: map }).catch(() => {});
+    }
+  }
 }
 
 function getHostname(url) {
@@ -259,12 +266,21 @@ async function handleAnalyzeTab(senderTab, overrides = {}) {
     .filter((item) => item.data && Array.isArray(item.data.options) && item.data.options.length >= 2);
 
   let winner = null;
-  let screenshotBase64 = null;
+  let screenshotBase64 =
+    typeof overrides.customScreenshotBase64 === 'string' && overrides.customScreenshotBase64.trim()
+      ? overrides.customScreenshotBase64.trim()
+      : null;
+  const screenshotMimeType =
+    screenshotBase64 && overrides.customScreenshotMimeType
+      ? overrides.customScreenshotMimeType
+      : 'image/jpeg';
   let screenshotWarning = null;
 
   if (candidates.length === 0) {
     try {
-      screenshotBase64 = await captureTabScreenshot(tab);
+      if (!screenshotBase64) {
+        screenshotBase64 = await captureTabScreenshot(tab);
+      }
       winner = {
         frameId: 0,
         visualFallback: true,
@@ -341,6 +357,8 @@ async function handleAnalyzeTab(senderTab, overrides = {}) {
       usedSavedSelectors: Boolean(winner.data.usedSavedSelectors),
       visualFallback: Boolean(winner.visualFallback),
       includedScreenshot: Boolean(screenshotBase64),
+      screenshotBase64: !hasPending && screenshotBase64 ? screenshotBase64 : null,
+      screenshotMimeType: !hasPending && screenshotBase64 ? screenshotMimeType : null,
       screenshotWarning,
       pendingEngines,
       consensus,
@@ -693,6 +711,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (type === MSG.ANALYZE_TAB) {
         const result = await handleAnalyzeTab(sender.tab, {
           includeScreenshot: message.includeScreenshot,
+          customScreenshotBase64: message.customScreenshotBase64,
+          customScreenshotMimeType: message.customScreenshotMimeType,
         });
         sendResponse(result);
         return;

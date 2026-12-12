@@ -125,6 +125,9 @@ export const DEFAULT_SETTINGS = {
   confidenceThreshold: 80,
   includeScreenshot: false,
   autoAnalyzeOnChange: false,
+  saveToDisk: false,
+  saveFormat: 'md',
+  saveDirName: '',
   typesafeEndpoint: 'https://api.typesafe.ai/v1/systemone',
 };
 

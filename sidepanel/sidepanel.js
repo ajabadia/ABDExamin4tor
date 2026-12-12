@@ -11,6 +11,12 @@ import {
 import { svgIcon } from '../shared/icons.js';
 import { normalizeLang, t } from '../shared/i18n.js';
 import {
+  clearDirectoryHandle,
+  ensureDirectoryPermission,
+  pickWorkingDirectory,
+  saveAnalysisToDisk,
+} from '../shared/disk-saver.js';
+import {
   escapeHtml,
   formatQuickAnswer,
   hasEngineCredential,
@@ -20,6 +26,8 @@ import {
 
 let fullState = null;
 let isAnalyzing = false;
+let lastSavedKey = '';
+let pastedShot = null;
 
 function getLang(state = fullState) {
   return normalizeLang(state?.settings?.language);
@@ -364,6 +372,11 @@ function renderSettings(state) {
   const lang = getLang(state);
   const s = state.settings;
   document.getElementById('sp-shot-toggle').checked = Boolean(s.includeScreenshot);
+  document.getElementById('sp-save-disk-toggle').checked = Boolean(s.saveToDisk);
+  document.getElementById('sp-save-format').value = s.saveFormat === 'json' ? 'json' : 'md';
+  document.getElementById('sp-save-dir-info').textContent = s.saveDirName
+    ? t(lang, 'saveDirCustom', { name: s.saveDirName })
+    : t(lang, 'saveDirDefault');
   const geminiEl = document.getElementById('sp-gemini-key');
   const savedGemini = state.secrets?.geminiApiKey || '';
   if (document.activeElement !== geminiEl && (savedGemini || !geminiEl.value.trim())) {
@@ -437,6 +450,45 @@ function renderSettings(state) {
   }
 }
 
+function renderShotZone() {
+  const zone = document.getElementById('sp-shot-zone');
+  const badge = document.getElementById('sp-shot-badge');
+  const clearBtn = document.getElementById('sp-shot-clear-btn');
+  const emptyEl = document.getElementById('sp-shot-empty');
+  const previewEl = document.getElementById('sp-shot-preview');
+  if (!zone) return;
+
+  const lang = getLang();
+  const shotEnabled = Boolean(
+    document.getElementById('sp-shot-toggle')?.checked || fullState?.settings?.includeScreenshot
+  );
+  const resShot = fullState?.lastResult?.screenshotBase64
+    ? {
+        dataUrl: `data:${fullState.lastResult.screenshotMimeType || 'image/jpeg'};base64,${fullState.lastResult.screenshotBase64}`,
+        isPasted: false,
+      }
+    : null;
+  const displayShot = pastedShot ? { dataUrl: pastedShot.dataUrl, isPasted: true } : resShot;
+
+  const visible = shotEnabled || Boolean(displayShot);
+  zone.classList.toggle('hidden', !visible);
+  if (!visible) return;
+
+  if (displayShot) {
+    badge.textContent = t(lang, displayShot.isPasted ? 'shotZonePasted' : 'shotZoneAuto');
+    clearBtn.classList.toggle('hidden', !pastedShot);
+    emptyEl.classList.add('hidden');
+    previewEl.src = displayShot.dataUrl;
+    previewEl.classList.remove('hidden');
+  } else {
+    badge.textContent = t(lang, 'includeScreenshot');
+    clearBtn.classList.add('hidden');
+    emptyEl.classList.remove('hidden');
+    previewEl.classList.add('hidden');
+    previewEl.removeAttribute('src');
+  }
+}
+
 function renderAll() {
   if (!fullState) return;
   applyTranslations(getLang());
@@ -445,6 +497,7 @@ function renderAll() {
   renderMetaStrip(fullState);
   renderResults(fullState);
   renderSettings(fullState);
+  renderShotZone();
 }
 
 async function refreshState() {
@@ -480,12 +533,36 @@ function switchTab(name) {
   document.getElementById('tab-settings').classList.toggle('hidden', name !== 'settings');
 }
 
+async function maybeSaveResultToDisk(result) {
+  if (!result?.ok) return;
+  if (Array.isArray(result.pendingEngines) && result.pendingEngines.length > 0) return;
+  if (!fullState?.settings?.saveToDisk) return;
+
+  const key = `${result.timestamp || ''}:${result.hostname || ''}`;
+  if (key && key === lastSavedKey) return;
+  lastSavedKey = key;
+
+  const statusEl = document.getElementById('sp-disk-status');
+  const lang = getLang();
+  const res = await saveAnalysisToDisk(result, fullState.settings);
+  if (!statusEl) return;
+  statusEl.classList.remove('hidden');
+  if (res.ok) {
+    statusEl.textContent = t(lang, 'savedToDisk', { file: res.filename });
+  } else {
+    statusEl.textContent = t(lang, 'saveDiskErr', { error: res.error || 'error' });
+  }
+}
+
 async function triggerAnalyze() {
   if (fullState && !hasGreenEngine(fullState)) {
     switchTab('settings');
     return;
   }
   if (isAnalyzing) return;
+  if (fullState?.settings?.saveToDisk) {
+    await ensureDirectoryPermission().catch(() => {});
+  }
   isAnalyzing = true;
   if (fullState) {
     fullState.lastResult = null;
@@ -495,11 +572,14 @@ async function triggerAnalyze() {
   try {
     const result = await chrome.runtime.sendMessage({
       type: MSG.ANALYZE_TAB,
-      includeScreenshot: document.getElementById('sp-shot-toggle')?.checked,
+      includeScreenshot: document.getElementById('sp-shot-toggle')?.checked || Boolean(pastedShot),
+      customScreenshotBase64: pastedShot?.base64 || null,
+      customScreenshotMimeType: pastedShot?.mimeType || null,
     });
     if (fullState && result) {
       fullState.lastResult = result;
       renderAll();
+      await maybeSaveResultToDisk(result);
     }
   } finally {
     isAnalyzing = false;
@@ -508,10 +588,46 @@ async function triggerAnalyze() {
 }
 
 async function triggerClear() {
+  pastedShot = null;
   await chrome.runtime.sendMessage({ type: MSG.CLEAR_HIGHLIGHTS });
   if (fullState) {
     fullState.lastResult = null;
     renderAll();
+  }
+}
+
+async function normalizeClipboardImage(blob) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const jpegUrl = canvas.toDataURL('image/jpeg', 0.92);
+    return {
+      dataUrl: jpegUrl,
+      base64: jpegUrl.replace(/^data:image\/\w+;base64,/, ''),
+      mimeType: 'image/jpeg',
+    };
+  } catch {
+    const mimeMatch = String(dataUrl).match(/^data:(image\/[\w+-]+);base64,/);
+    return {
+      dataUrl,
+      base64: String(dataUrl).replace(/^data:[^;]+;base64,/, ''),
+      mimeType: mimeMatch?.[1] || blob.type || 'image/png',
+    };
   }
 }
 
@@ -535,6 +651,65 @@ async function init() {
 
   document.getElementById('sp-shot-toggle').addEventListener('change', (e) => {
     saveSettingsPatch({ includeScreenshot: e.target.checked });
+  });
+
+  document.getElementById('sp-shot-clear-btn').addEventListener('click', () => {
+    pastedShot = null;
+    renderShotZone();
+  });
+
+  document.addEventListener('paste', async (e) => {
+    const items = [...(e.clipboardData?.items || [])];
+    const imgItem = items.find((it) => it.type?.startsWith('image/'));
+    if (!imgItem) return;
+    const file = imgItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    pastedShot = await normalizeClipboardImage(file);
+    if (fullState?.settings && !fullState.settings.includeScreenshot) {
+      await saveSettingsPatch({ includeScreenshot: true });
+    } else {
+      renderShotZone();
+    }
+  });
+
+  document.getElementById('sp-save-disk-toggle').addEventListener('change', async (e) => {
+    const checked = e.target.checked;
+    if (checked) {
+      const perm = await ensureDirectoryPermission().catch(() => ({ ok: false }));
+      if (perm.noHandle) {
+        const statusEl = document.getElementById('sp-disk-status');
+        if (statusEl) {
+          statusEl.classList.remove('hidden');
+          statusEl.textContent = t(getLang(), 'pickDirNoPromptHint');
+        }
+      }
+    }
+    saveSettingsPatch({ saveToDisk: checked });
+  });
+
+  document.getElementById('sp-save-format').addEventListener('change', (e) => {
+    saveSettingsPatch({ saveFormat: e.target.value === 'json' ? 'json' : 'md' });
+  });
+
+  document.getElementById('sp-pick-dir-btn').addEventListener('click', async () => {
+    const fb = document.getElementById('sp-disk-feedback');
+    const lang = getLang();
+    const res = await pickWorkingDirectory();
+    if (res.ok) {
+      await saveSettingsPatch({ saveDirName: res.name });
+      fb.innerHTML = `${svgIcon('check', 13)}<span>${escapeHtml(t(lang, 'saved'))}</span>`;
+      setTimeout(() => {
+        fb.innerHTML = '';
+      }, 2200);
+    } else if (!res.aborted && res.error) {
+      fb.textContent = res.error;
+    }
+  });
+
+  document.getElementById('sp-clear-dir-btn').addEventListener('click', async () => {
+    await clearDirectoryHandle().catch(() => {});
+    await saveSettingsPatch({ saveDirName: '' });
   });
 
   document.querySelectorAll('.eye-btn').forEach((btn) => {
@@ -726,7 +901,9 @@ async function init() {
     if (message?.type === MSG.ANALYSIS_RESULT && fullState) {
       fullState.lastResult = message.result;
       renderAll();
+      maybeSaveResultToDisk(message.result);
     } else if (message?.type === MSG.CLEAR_FRAME_HIGHLIGHTS && fullState) {
+      pastedShot = null;
       fullState.lastResult = null;
       renderAll();
     } else if (message?.type === MSG.SWITCH_SIDEPANEL_TAB && message.tab) {
