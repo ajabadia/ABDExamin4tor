@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ABDEXamin4tor</title>
+  <link rel="stylesheet" href="../shared/ui-components.css" />
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -16,58 +17,24 @@
           <div class="subtitle" id="host-label">Listo</div>
         </div>
       </div>
-      <div class="engine-dots" id="engine-pills"></div>
+      <button type="button" class="icon-btn" id="open-settings-btn"></button>
     </header>
+
+    <section class="health-bar">
+      <div class="health-pills" id="health-pills"></div>
+      <button type="button" class="lang-btn" id="lang-btn"></button>
+    </section>
 
     <section class="actions">
       <button class="btn primary" id="open-sidepanel-btn"></button>
+      <div id="popup-analyze-toolbar"></div>
       <div class="row">
-        <button class="btn secondary" id="analyze-btn"></button>
-        <button class="btn secondary" id="toggle-floating-btn">Flotante: ON</button>
+        <button type="button" class="btn secondary" id="popup-settings-btn"></button>
+        <button type="button" class="btn secondary" id="toggle-floating-btn">Flotante: ON</button>
       </div>
     </section>
 
-    <section class="card">
-      <div class="section-title">Modo de interfaz</div>
-      <div class="segmented" id="ui-mode-group">
-        <button type="button" data-mode="both">Ambos</button>
-        <button type="button" data-mode="floating">Flotante</button>
-        <button type="button" data-mode="sidepanel">Side Panel</button>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="section-title">API Keys (guardado local)</div>
-      <label class="field">
-        <span>Modo de "Probar"</span>
-        <select id="popup-test-mode">
-          <option value="key">Solo comprobar clave (0 tokens)</option>
-          <option value="live">Prueba real (ejecuta 1 consulta al modelo)</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>GEMINI_API_KEY (Decision 1 y Hydrogen)</span>
-        <div class="secret-row">
-          <input type="password" id="gemini-key" placeholder="AIza..." autocomplete="off" />
-          <button type="button" class="eye-btn" data-target="gemini-key"></button>
-          <button type="button" class="eye-btn test-btn" id="test-gemini-btn">Probar</button>
-        </div>
-      </label>
-      <div class="test-status hidden" id="gemini-test-msg"></div>
-      <label class="field">
-        <span>Jev (OpenRouter / Vercel AI Gateway / TypeSafe)</span>
-        <div class="secret-row">
-          <input type="password" id="typesafe-key" placeholder="sk-or-v1-... / vck_... / jv_live_..." autocomplete="off" />
-          <button type="button" class="eye-btn" data-target="typesafe-key"></button>
-          <button type="button" class="eye-btn test-btn" id="test-jev-btn">Probar</button>
-        </div>
-      </label>
-      <div class="test-status hidden" id="jev-test-msg"></div>
-      <div class="save-row">
-        <button class="btn primary small" id="save-keys-btn">Guardar claves</button>
-        <span class="feedback" id="save-feedback"></span>
-      </div>
-    </section>
+    <section class="popup-notice hidden" id="popup-notice"></section>
   </div>
   <script type="module" src="popup.js"></script>
 </body>

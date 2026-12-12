@@ -3,41 +3,89 @@ import {
   ENGINE_ORDER,
   GEMINI_REASONING_MODELS,
   JEV_PROVIDERS,
+  MAX_ACTIVE_ENGINES,
   MSG,
+  OLLAMA_SUGGESTED_MODELS,
+  SIDEPANEL_TAB_KEY,
 } from '../shared/constants.js';
 import { svgIcon } from '../shared/icons.js';
+import { normalizeLang, t } from '../shared/i18n.js';
+import {
+  escapeHtml,
+  formatQuickAnswer,
+  hasEngineCredential,
+  hasGreenEngine,
+  renderAnalyzeToolbar,
+} from '../shared/ui-components.js';
 
 let fullState = null;
 let isAnalyzing = false;
 
-function escapeHtml(text) {
-  return String(text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+function getLang(state = fullState) {
+  return normalizeLang(state?.settings?.language);
+}
+
+function getEnabledEngineIds(state) {
+  return ENGINE_ORDER.filter(
+    (id) => Boolean(state.settings?.engines?.[id]) && state.engineHealth?.[id]?.ok !== false
+  );
 }
 
 function getReadyEngineIds(state) {
-  return ENGINE_ORDER.filter((id) => {
-    const meta = ENGINES[id];
-    const hasKey =
-      meta.requiresKey === 'geminiApiKey' ? state.hasGeminiKey : state.hasTypesafeKey;
-    return hasKey && Boolean(state.settings?.engines?.[id]);
-  });
+  return getEnabledEngineIds(state).filter((id) => hasEngineCredential(state, id));
 }
 
-function renderStaticIcons() {
-  document.getElementById('sp-analyze-btn').innerHTML = `${svgIcon('zap', 14)}<span>Analizar (F8)</span>`;
-  document.getElementById('sp-clear-btn').innerHTML = `${svgIcon('trash', 14)}<span>Limpiar</span>`;
-  document.getElementById('sp-picker-btn').innerHTML = `${svgIcon('crosshair', 14)}<span>Selector Visual</span>`;
+function applyTranslations(lang) {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n;
+    if (key) {
+      el.textContent = t(lang, key);
+    }
+  });
+
+  renderAnalyzeToolbar(document.getElementById('sp-analyze-toolbar'), {
+    state: fullState,
+    isAnalyzing,
+    lang,
+    onAnalyze: triggerAnalyze,
+    onOpenSettings: () => switchTab('settings'),
+    onPicker: () => chrome.runtime.sendMessage({ type: MSG.START_PICKER }),
+    onClear: triggerClear,
+  });
+
+  const pickerBtn = document.getElementById('sp-picker-btn');
+  if (pickerBtn) {
+    pickerBtn.innerHTML = `${svgIcon('crosshair', 14)}<span>${escapeHtml(t(lang, 'pickerBtn'))}</span>`;
+  }
+  const resetBtn = document.getElementById('sp-reset-sel-btn');
+  if (resetBtn) {
+    resetBtn.textContent = t(lang, 'resetBtn');
+  }
 
   document.querySelectorAll('.eye-btn').forEach((btn) => {
     const input = document.getElementById(btn.dataset.target);
     const showing = input?.type === 'text';
     btn.innerHTML = svgIcon(showing ? 'eyeOff' : 'eye', 14);
-    btn.title = showing ? 'Ocultar' : 'Mostrar';
+    btn.title = t(lang, showing ? 'hide' : 'show');
   });
+
+  for (const id of [
+    'sp-test-gemini-btn',
+    'sp-test-jev-btn',
+    'sp-test-nano-btn',
+    'sp-test-ollama-btn',
+    'sp-test-lmstudio-btn',
+  ]) {
+    const btn = document.getElementById(id);
+    if (btn && !btn.disabled) {
+      btn.textContent = t(lang, 'testBtn');
+    }
+  }
+}
+
+function renderStaticIcons() {
+  applyTranslations(getLang());
 
   const dl = document.getElementById('sp-reasoning-models');
   if (dl && dl.children.length === 0) {
@@ -45,6 +93,15 @@ function renderStaticIcons() {
       const opt = document.createElement('option');
       opt.value = modelId;
       dl.appendChild(opt);
+    }
+  }
+
+  const ollamaDl = document.getElementById('sp-ollama-models');
+  if (ollamaDl && ollamaDl.children.length === 0) {
+    for (const modelId of OLLAMA_SUGGESTED_MODELS) {
+      const opt = document.createElement('option');
+      opt.value = modelId;
+      ollamaDl.appendChild(opt);
     }
   }
 
@@ -60,56 +117,71 @@ function renderStaticIcons() {
 }
 
 function renderHeader(state) {
-  document.getElementById('sp-host').textContent = state.hostname || 'Pestaña activa';
+  const lang = getLang(state);
+  document.getElementById('sp-host').textContent = state.hostname || t(lang, 'activeTab');
   const legend = document.getElementById('sp-engine-legend');
   legend.innerHTML = '';
 
   for (const id of ENGINE_ORDER) {
     const meta = ENGINES[id];
-    const hasKey =
-      meta.requiresKey === 'geminiApiKey' ? state.hasGeminiKey : state.hasTypesafeKey;
-    const enabled = Boolean(state.settings?.engines?.[id]);
+    const hasKey = hasEngineCredential(state, id);
+    const blocked = state.engineHealth?.[id]?.ok === false;
+    const enabled = Boolean(state.settings?.engines?.[id]) && !blocked;
     const ready = hasKey && enabled;
+    if (!ready) continue;
+
     const chip = document.createElement('span');
-    chip.className = `legend-chip ${ready ? 'ready' : ''}`;
+    chip.className = 'legend-chip ready';
     chip.textContent = meta.shortLabel;
-    if (ready) {
-      chip.style.borderColor = meta.color;
-      chip.style.background = `${meta.color}26`;
-    }
+    chip.style.borderColor = meta.color;
+    chip.style.background = `${meta.color}26`;
     legend.appendChild(chip);
   }
 }
 
 function renderQuickEngineSelector(state) {
+  const lang = getLang(state);
   const grid = document.getElementById('sp-engine-selector');
   const badge = document.getElementById('sp-quota-badge');
   const warn = document.getElementById('sp-quota-warn');
   grid.innerHTML = '';
 
+  const enabledCount = getEnabledEngineIds(state).length;
   const readyCount = getReadyEngineIds(state).length;
   const shot = Boolean(state.settings?.includeScreenshot);
-  badge.textContent = `${readyCount} ${readyCount === 1 ? 'petición' : 'peticiones'} / análisis${shot ? ' + img' : ''}`;
+  const reqUnit = lang === 'en' ? 'req.' : 'pet.';
+  badge.textContent = `${readyCount}/${MAX_ACTIVE_ENGINES} ${reqUnit}${shot ? ' + img' : ''}`;
 
   for (const id of ENGINE_ORDER) {
     const meta = ENGINES[id];
-    const hasKey =
-      meta.requiresKey === 'geminiApiKey' ? state.hasGeminiKey : state.hasTypesafeKey;
-    const enabled = Boolean(state.settings?.engines?.[id]);
+    const hasKey = hasEngineCredential(state, id);
+    const health = state.engineHealth?.[id];
+    const blocked = health?.ok === false;
+    const enabled = Boolean(state.settings?.engines?.[id]) && !blocked;
+    const atLimit = !enabled && enabledCount >= MAX_ACTIVE_ENGINES;
     const active = enabled && hasKey;
 
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `engine-chip ${active ? 'active' : ''} ${hasKey ? '' : 'missing-key'}`;
-    btn.title = hasKey
-      ? `${meta.label}: clic para ${enabled ? 'desactivar' : 'activar'}`
-      : `${meta.label}: falta API Key en Ajustes`;
+    btn.disabled = blocked || atLimit;
+    btn.className = `engine-chip ${active ? 'active' : ''} ${!hasKey || blocked ? 'missing-key' : ''} ${blocked ? 'blocked' : ''}`;
+    btn.title = blocked
+      ? t(lang, 'chipBlockedTip', { error: health.error || 'error' })
+      : atLimit
+        ? t(lang, 'chipMaxTip', { max: MAX_ACTIVE_ENGINES })
+        : hasKey
+          ? t(lang, 'chipToggleTip', {
+              label: meta.label,
+              action: t(lang, enabled ? 'actionDeactivate' : 'actionActivate'),
+            })
+          : t(lang, 'chipMissingKeyTip', { label: meta.label });
     if (active) {
       btn.style.borderColor = meta.color;
       btn.style.background = `${meta.color}22`;
     }
     btn.innerHTML = `<span class="engine-dot" style="background:${active ? meta.color : '#475569'}"></span><span>${escapeHtml(meta.shortLabel)}</span>`;
     btn.addEventListener('click', () => {
+      if (blocked || atLimit) return;
       saveSettingsPatch({
         engines: { ...fullState.settings.engines, [id]: !enabled },
       });
@@ -120,7 +192,9 @@ function renderQuickEngineSelector(state) {
   const spaAuto = Boolean(state.settings?.autoAnalyzeOnChange);
   if (spaAuto && (readyCount >= 2 || shot)) {
     warn.classList.remove('hidden');
-    warn.innerHTML = `${svgIcon('alertTriangle', 13)}<span>Re-análisis SPA activo con ${readyCount} motores${shot ? ' y captura' : ''}: vigila tu límite RPM en capa gratuita.</span>`;
+    warn.innerHTML = `${svgIcon('alertTriangle', 13)}<span>${escapeHtml(
+      t(lang, 'spaQuotaWarn', { count: readyCount, img: shot ? ' + img' : '' })
+    )}</span>`;
   } else {
     warn.classList.add('hidden');
     warn.innerHTML = '';
@@ -128,20 +202,21 @@ function renderQuickEngineSelector(state) {
 }
 
 function renderMetaStrip(state) {
+  const lang = getLang(state);
   const strip = document.getElementById('sp-meta-strip');
   const res = state.lastResult;
   const pills = [];
 
   if (res?.mode) {
-    pills.push(res.mode === 'noul' ? 'Multirrespuesta (noul)' : 'Opción única (choice)');
+    pills.push(t(lang, res.mode === 'noul' ? 'modeNoul' : 'modeChoice'));
   }
   if (state.selectors?.optionSelector) {
-    pills.push('Selectores del dominio activos');
+    pills.push(t(lang, 'domainSelectorsActive'));
   } else {
-    pills.push('Detección automática');
+    pills.push(t(lang, 'autoDetection'));
   }
   if (res?.includedScreenshot) {
-    pills.push('Con captura');
+    pills.push(t(lang, 'withScreenshot'));
   }
 
   strip.innerHTML = pills.map((p) => `<span class="meta-pill">${escapeHtml(p)}</span>`).join('');
@@ -161,17 +236,21 @@ function bannerMeta(status) {
 }
 
 function renderResults(state) {
+  const lang = getLang(state);
   const area = document.getElementById('sp-results-area');
   const res = state.lastResult;
-  const hasAnyKey = state.hasGeminiKey || state.hasTypesafeKey;
+  const hasAnyEngine =
+    state.hasGeminiKey ||
+    state.hasTypesafeKey ||
+    ['chromeNano', 'ollamaLocal', 'lmStudio'].some((id) => state.settings?.engines?.[id]);
 
-  if (!hasAnyKey) {
-    area.innerHTML = `<div class="empty-box">Ve a la pestaña <b>Ajustes</b> y guarda tu <code>GEMINI_API_KEY</code> (y opcionalmente <code>TYPESAFE_API_KEY</code> para Jev).</div>`;
+  if (!hasAnyEngine) {
+    area.innerHTML = `<div class="empty-box">${t(lang, 'noEngineConfigured')}</div>`;
     return;
   }
 
   if (!res) {
-    area.innerHTML = `<div class="empty-box">Elige los motores arriba y pulsa <b>Analizar (F8)</b> para evaluar la pregunta actual.</div>`;
+    area.innerHTML = `<div class="empty-box">${t(lang, 'readyPrompt', { max: MAX_ACTIVE_ENGINES })}</div>`;
     return;
   }
 
@@ -179,10 +258,10 @@ function renderResults(state) {
     const errMsg =
       res.error ||
       res.consensus?.errors?.map((e) => `${e.label}: ${e.error}`).join(' | ') ||
-      'Error desconocido';
+      t(lang, 'unknownError');
     area.innerHTML = `
       <div class="banner disagree">
-        <div class="banner-title">${svgIcon('xCircle', 15)}<span>No se pudo analizar</span></div>
+        <div class="banner-title">${svgIcon('xCircle', 15)}<span>${escapeHtml(t(lang, 'cannotAnalyze'))}</span></div>
         <div>${escapeHtml(errMsg)}</div>
       </div>
     `;
@@ -209,7 +288,7 @@ function renderResults(state) {
         <div class="option-card ${opt.isWinner ? 'winner' : ''}">
           <div class="option-head">
             <span>${escapeHtml(opt.text)}</span>
-            ${opt.isWinner ? '<span class="winner-tag">Recomendada</span>' : ''}
+            ${opt.isWinner ? `<span class="winner-tag">${escapeHtml(t(lang, 'recommended'))}</span>` : ''}
           </div>
           <div class="bars">${barsHtml}</div>
         </div>
@@ -221,7 +300,7 @@ function renderResults(state) {
     .map(
       (r) => `
       <details class="reasoning-card" open>
-        <summary style="cursor:pointer;font-weight:700;margin-bottom:4px;">Razonamiento — ${escapeHtml(r.label)}</summary>
+        <summary style="cursor:pointer;font-weight:700;margin-bottom:4px;">${escapeHtml(t(lang, 'reasoningPrefix'))} — ${escapeHtml(r.label)}</summary>
         <div>${escapeHtml(r.text)}</div>
       </details>
     `
@@ -230,7 +309,7 @@ function renderResults(state) {
 
   const diagHtml = (c.diagnostics || [])
     .map((d) => {
-      const detail = d.ok ? `${d.latencyMs ?? 0}ms · conf ${Math.round((d.confidence ?? 0) * 100)}%` : `Error`;
+      const detail = d.ok ? `${d.latencyMs ?? 0}ms · ${Math.round((d.confidence ?? 0) * 100)}%` : 'Error';
       return `<span class="diag-chip ${d.ok ? '' : 'err'}" title="${escapeHtml(d.error || detail)}">${escapeHtml(d.shortLabel)}: ${escapeHtml(detail)}</span>`;
     })
     .join('');
@@ -238,7 +317,7 @@ function renderResults(state) {
   const errorsHtml = (c.errors || []).length
     ? `
       <div class="engine-errors-box">
-        <div class="engine-errors-title">${svgIcon('alertTriangle', 14)}<span>Motores con error (${c.errors.length})</span></div>
+        <div class="engine-errors-title">${svgIcon('alertTriangle', 14)}<span>${escapeHtml(t(lang, 'enginesWithError', { count: c.errors.length }))}</span></div>
         ${(c.errors || [])
           .map(
             (e) =>
@@ -249,42 +328,96 @@ function renderResults(state) {
     `
     : '';
 
+  const pendingNames = (res.pendingEngines || []).map((id) => ENGINES[id]?.shortLabel || id);
+  const pendingChipHtml = pendingNames.length
+    ? `<span class="diag-chip">${svgIcon('refresh', 11)} ${escapeHtml(t(lang, 'inProgress', { names: pendingNames.join(', ') }))}</span>`
+    : '';
+
+  if (pendingNames.length > 0 && c.status === 'error') {
+    area.innerHTML = `
+      <div class="empty-box">${svgIcon('refresh', 14)} ${t(lang, 'queryingEngines', { names: escapeHtml(pendingNames.join(', ')) })}</div>
+    `;
+    return;
+  }
+
+  const quickAns = formatQuickAnswer(c);
+  const quickAnsHtml = quickAns
+    ? `<div class="quick-answer-box"><span>${escapeHtml(t(lang, 'answerLabel'))}</span><strong>${escapeHtml(quickAns)}</strong></div>`
+    : '';
+
   area.innerHTML = `
     <div class="banner ${bm.cls}">
       <div class="banner-title">${bm.icon}<span>${escapeHtml(c.badgeText)}</span></div>
       <div>${escapeHtml(c.summaryText)}</div>
     </div>
+    ${quickAnsHtml}
     ${errorsHtml}
     ${res.screenshotWarning ? `<div class="empty-box">${escapeHtml(res.screenshotWarning)}</div>` : ''}
     ${res.questionText ? `<div class="question-preview">${escapeHtml(res.questionText)}</div>` : ''}
     ${optionsHtml}
     ${reasoningsHtml}
-    <div class="diag-strip">${diagHtml}</div>
+    <div class="diag-strip">${diagHtml}${pendingChipHtml}</div>
   `;
 }
 
 function renderSettings(state) {
+  const lang = getLang(state);
   const s = state.settings;
   document.getElementById('sp-shot-toggle').checked = Boolean(s.includeScreenshot);
-  document.getElementById('sp-gemini-key').value = state.secrets?.geminiApiKey || '';
-  document.getElementById('sp-typesafe-key').value = state.secrets?.typesafeApiKey || '';
+  const geminiEl = document.getElementById('sp-gemini-key');
+  const savedGemini = state.secrets?.geminiApiKey || '';
+  if (document.activeElement !== geminiEl && (savedGemini || !geminiEl.value.trim())) {
+    geminiEl.value = savedGemini;
+  }
+  const typesafeEl = document.getElementById('sp-typesafe-key');
+  const savedTypesafe = state.secrets?.typesafeApiKey || '';
+  if (document.activeElement !== typesafeEl && (savedTypesafe || !typesafeEl.value.trim())) {
+    typesafeEl.value = savedTypesafe;
+  }
   document.getElementById('sp-jev-provider').value = s.jevProvider || 'auto';
   document.getElementById('sp-jev-model').value = s.jevModel || '';
   document.getElementById('sp-typesafe-url').value = s.typesafeEndpoint || '';
   document.getElementById('sp-reasoning-model').value = s.geminiReasoningModel || 'gemini-4-hydrogen';
+  document.getElementById('sp-ollama-url').value = s.ollamaUrl || 'http://localhost:11434';
+  document.getElementById('sp-ollama-model').value = s.ollamaModel || 'gemma3:4b';
+  document.getElementById('sp-lmstudio-url').value = s.lmStudioUrl || 'http://localhost:1234';
+  document.getElementById('sp-lmstudio-model').value = s.lmStudioModel || '';
 
   const jevProvider = s.jevProvider || 'auto';
   const showDirectUrl = jevProvider === 'auto' || jevProvider === 'typesafe';
   document.getElementById('sp-typesafe-url-wrap').classList.toggle('hidden', !showDirectUrl);
 
-  document.getElementById('sp-eng-d1').checked = Boolean(s.engines?.geminiDecision);
-  document.getElementById('sp-eng-jev').checked = Boolean(s.engines?.typesafeJev);
-  document.getElementById('sp-eng-h4').checked = Boolean(s.engines?.geminiHydrogen);
+  const enabledCount = getEnabledEngineIds(state).length;
+  const engCheckMap = [
+    ['geminiDecision', 'sp-eng-d1', 'key-badge-d1'],
+    ['typesafeJev', 'sp-eng-jev', 'key-badge-jev'],
+    ['geminiHydrogen', 'sp-eng-h4', 'key-badge-h4'],
+    ['chromeNano', 'sp-eng-nano', 'key-badge-nano'],
+    ['ollamaLocal', 'sp-eng-ollama', 'key-badge-ollama'],
+    ['lmStudio', 'sp-eng-lmstudio', 'key-badge-lmstudio'],
+  ];
 
-  document.getElementById('key-badge-d1').textContent = state.hasGeminiKey ? '(listo)' : '(falta Gemini key)';
-  document.getElementById('key-badge-jev').textContent = state.hasTypesafeKey ? '(listo)' : '(falta TypeSafe key)';
-  document.getElementById('key-badge-h4').textContent = state.hasGeminiKey ? '(listo)' : '(falta Gemini key)';
+  for (const [engId, checkId, badgeId] of engCheckMap) {
+    const blocked = state.engineHealth?.[engId]?.ok === false;
+    const checked = Boolean(s.engines?.[engId]) && !blocked;
+    const atLimit = !checked && enabledCount >= MAX_ACTIVE_ENGINES;
+    const el = document.getElementById(checkId);
+    el.checked = checked;
+    el.disabled = blocked || atLimit;
 
+    const hasCred = hasEngineCredential(state, engId);
+    document.getElementById(badgeId).textContent = blocked
+      ? t(lang, 'badgeFailedLive')
+      : atLimit
+        ? t(lang, 'badgeLimit')
+        : hasCred
+          ? ENGINES[engId]?.isLocal
+            ? t(lang, 'badgeLocalFree')
+            : t(lang, 'badgeReady')
+          : t(lang, 'badgeMissingKey');
+  }
+
+  document.getElementById('sp-language').value = lang;
   document.getElementById('sp-ui-mode').value = s.uiMode || 'both';
   document.getElementById('sp-thresh-range').value = s.confidenceThreshold ?? 80;
   document.getElementById('sp-thresh-label').textContent = `${s.confidenceThreshold ?? 80}%`;
@@ -292,14 +425,21 @@ function renderSettings(state) {
 
   const infoEl = document.getElementById('sp-selector-info');
   if (state.selectors?.optionSelector) {
-    infoEl.innerHTML = `Dominio <b>${escapeHtml(state.hostname)}</b>:<br/>Contenedor: <code>${escapeHtml(state.selectors.containerSelector || '(body)')}</code><br/>Opciones: <code>${escapeHtml(state.selectors.optionSelector)}</code>`;
+    infoEl.innerHTML = t(lang, 'selectorDomainSaved', {
+      host: escapeHtml(state.hostname),
+      container: escapeHtml(state.selectors.containerSelector || '(body)'),
+      option: escapeHtml(state.selectors.optionSelector),
+    });
   } else {
-    infoEl.textContent = `Dominio ${state.hostname || 'actual'}: sin selectores manuales (usando detección automática).`;
+    infoEl.textContent = t(lang, 'selectorDomainEmpty', {
+      host: state.hostname || (lang === 'en' ? 'current' : 'actual'),
+    });
   }
 }
 
 function renderAll() {
   if (!fullState) return;
+  applyTranslations(getLang());
   renderHeader(fullState);
   renderQuickEngineSelector(fullState);
   renderMetaStrip(fullState);
@@ -323,6 +463,7 @@ async function saveSettingsPatch(patch, secretsPatch = null) {
     fullState.settings = res.settings;
     fullState.hasGeminiKey = res.hasGeminiKey;
     fullState.hasTypesafeKey = res.hasTypesafeKey;
+    if (res.engineHealth) fullState.engineHealth = res.engineHealth;
     if (secretsPatch) {
       fullState.secrets = { ...fullState.secrets, ...secretsPatch };
     }
@@ -339,42 +480,57 @@ function switchTab(name) {
   document.getElementById('tab-settings').classList.toggle('hidden', name !== 'settings');
 }
 
+async function triggerAnalyze() {
+  if (fullState && !hasGreenEngine(fullState)) {
+    switchTab('settings');
+    return;
+  }
+  if (isAnalyzing) return;
+  isAnalyzing = true;
+  if (fullState) {
+    fullState.lastResult = null;
+    renderResults(fullState);
+  }
+  applyTranslations(getLang());
+  try {
+    const result = await chrome.runtime.sendMessage({
+      type: MSG.ANALYZE_TAB,
+      includeScreenshot: document.getElementById('sp-shot-toggle')?.checked,
+    });
+    if (fullState && result) {
+      fullState.lastResult = result;
+      renderAll();
+    }
+  } finally {
+    isAnalyzing = false;
+    applyTranslations(getLang());
+  }
+}
+
+async function triggerClear() {
+  await chrome.runtime.sendMessage({ type: MSG.CLEAR_HIGHLIGHTS });
+  if (fullState) {
+    fullState.lastResult = null;
+    renderAll();
+  }
+}
+
 async function init() {
   renderStaticIcons();
   await refreshState();
 
+  try {
+    const stored = await chrome.storage.local.get(SIDEPANEL_TAB_KEY);
+    if (stored?.[SIDEPANEL_TAB_KEY] === 'settings') {
+      await chrome.storage.local.remove(SIDEPANEL_TAB_KEY);
+      switchTab('settings');
+    }
+  } catch {
+    // Ignore storage read failure
+  }
+
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-  });
-
-  document.getElementById('sp-analyze-btn').addEventListener('click', async () => {
-    if (isAnalyzing) return;
-    isAnalyzing = true;
-    const btn = document.getElementById('sp-analyze-btn');
-    btn.disabled = true;
-    btn.innerHTML = `${svgIcon('refresh', 14)}<span>Analizando...</span>`;
-    try {
-      const result = await chrome.runtime.sendMessage({
-        type: MSG.ANALYZE_TAB,
-        includeScreenshot: document.getElementById('sp-shot-toggle').checked,
-      });
-      if (fullState && result) {
-        fullState.lastResult = result;
-        renderAll();
-      }
-    } finally {
-      isAnalyzing = false;
-      btn.disabled = false;
-      btn.innerHTML = `${svgIcon('zap', 14)}<span>Analizar (F8)</span>`;
-    }
-  });
-
-  document.getElementById('sp-clear-btn').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ type: MSG.CLEAR_HIGHLIGHTS });
-    if (fullState) {
-      fullState.lastResult = null;
-      renderAll();
-    }
   });
 
   document.getElementById('sp-shot-toggle').addEventListener('change', (e) => {
@@ -387,7 +543,7 @@ async function init() {
       const isPass = input.type === 'password';
       input.type = isPass ? 'text' : 'password';
       btn.innerHTML = svgIcon(isPass ? 'eyeOff' : 'eye', 14);
-      btn.title = isPass ? 'Ocultar' : 'Mostrar';
+      btn.title = t(getLang(), isPass ? 'hide' : 'show');
     });
   });
 
@@ -405,21 +561,25 @@ async function init() {
       },
       { geminiApiKey, typesafeApiKey }
     );
+    const lang = getLang();
     const fb = document.getElementById('sp-keys-feedback');
-    fb.innerHTML = res?.ok ? `${svgIcon('check', 13)}<span>Guardado</span>` : 'Error al guardar';
+    fb.innerHTML = res?.ok
+      ? `${svgIcon('check', 13)}<span>${escapeHtml(t(lang, 'saved'))}</span>`
+      : escapeHtml(t(lang, 'saveError'));
     setTimeout(() => {
       fb.innerHTML = '';
     }, 2200);
   });
 
   async function runKeyTest(provider, btnId, statusId, getPayload) {
+    const lang = getLang();
     const btn = document.getElementById(btnId);
     const statusEl = document.getElementById(statusId);
     btn.disabled = true;
     btn.textContent = '...';
     statusEl.className = 'key-test-status';
     statusEl.classList.remove('hidden');
-    statusEl.innerHTML = `${svgIcon('refresh', 13)}<span>Comprobando clave...</span>`;
+    statusEl.innerHTML = `${svgIcon('refresh', 13)}<span>${escapeHtml(t(lang, 'testing'))}</span>`;
 
     try {
       const mode = document.getElementById('sp-test-mode')?.value || 'key';
@@ -432,13 +592,13 @@ async function init() {
       const cls = !res?.ok ? 'err' : res.warning ? 'warn' : 'ok';
       const icon = !res?.ok ? 'xCircle' : res.warning ? 'alertTriangle' : 'checkCircle';
       statusEl.className = `key-test-status ${cls}`;
-      statusEl.innerHTML = `${svgIcon(icon, 13)}<span>${escapeHtml(res?.message || 'Sin respuesta')}</span>`;
+      statusEl.innerHTML = `${svgIcon(icon, 13)}<span>${escapeHtml(res?.message || t(getLang(), 'noResponse'))}</span>`;
     } catch (err) {
       statusEl.className = 'key-test-status err';
       statusEl.innerHTML = `${svgIcon('xCircle', 13)}<span>${escapeHtml(err?.message || 'Error')}</span>`;
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Probar';
+      btn.textContent = t(getLang(), 'testBtn');
     }
   }
 
@@ -462,6 +622,45 @@ async function init() {
     }));
   });
 
+  document.getElementById('sp-test-nano-btn').addEventListener('click', () => {
+    runKeyTest('chromeNano', 'sp-test-nano-btn', 'sp-nano-test-status', () => ({}));
+  });
+
+  document.getElementById('sp-test-ollama-btn').addEventListener('click', () => {
+    runKeyTest('ollama', 'sp-test-ollama-btn', 'sp-ollama-test-status', () => ({
+      settingsOverride: {
+        ollamaUrl: document.getElementById('sp-ollama-url').value.trim() || 'http://localhost:11434',
+        ollamaModel: document.getElementById('sp-ollama-model').value.trim() || 'gemma3:4b',
+      },
+    }));
+  });
+
+  document.getElementById('sp-test-lmstudio-btn').addEventListener('click', () => {
+    runKeyTest('lmStudio', 'sp-test-lmstudio-btn', 'sp-lmstudio-test-status', () => ({
+      settingsOverride: {
+        lmStudioUrl: document.getElementById('sp-lmstudio-url').value.trim() || 'http://localhost:1234',
+        lmStudioModel: document.getElementById('sp-lmstudio-model').value.trim(),
+      },
+    }));
+  });
+
+  document.getElementById('sp-save-local-btn').addEventListener('click', async () => {
+    const res = await saveSettingsPatch({
+      ollamaUrl: document.getElementById('sp-ollama-url').value.trim() || 'http://localhost:11434',
+      ollamaModel: document.getElementById('sp-ollama-model').value.trim() || 'gemma3:4b',
+      lmStudioUrl: document.getElementById('sp-lmstudio-url').value.trim() || 'http://localhost:1234',
+      lmStudioModel: document.getElementById('sp-lmstudio-model').value.trim(),
+    });
+    const lang = getLang();
+    const fb = document.getElementById('sp-local-feedback');
+    fb.innerHTML = res?.ok
+      ? `${svgIcon('check', 13)}<span>${escapeHtml(t(lang, 'saved'))}</span>`
+      : escapeHtml(t(lang, 'saveError'));
+    setTimeout(() => {
+      fb.innerHTML = '';
+    }, 2200);
+  });
+
   document.getElementById('sp-jev-provider').addEventListener('change', (e) => {
     saveSettingsPatch({ jevProvider: e.target.value });
   });
@@ -470,25 +669,29 @@ async function init() {
     saveSettingsPatch({ jevModel: e.target.value.trim() });
   });
 
-  document.getElementById('sp-eng-d1').addEventListener('change', (e) => {
-    saveSettingsPatch({
-      engines: { ...fullState.settings.engines, geminiDecision: e.target.checked },
+  const engineCheckboxIds = [
+    ['sp-eng-d1', 'geminiDecision'],
+    ['sp-eng-jev', 'typesafeJev'],
+    ['sp-eng-h4', 'geminiHydrogen'],
+    ['sp-eng-nano', 'chromeNano'],
+    ['sp-eng-ollama', 'ollamaLocal'],
+    ['sp-eng-lmstudio', 'lmStudio'],
+  ];
+  for (const [elId, engineId] of engineCheckboxIds) {
+    document.getElementById(elId).addEventListener('change', (e) => {
+      saveSettingsPatch({
+        engines: { ...fullState.settings.engines, [engineId]: e.target.checked },
+      });
     });
-  });
-  document.getElementById('sp-eng-jev').addEventListener('change', (e) => {
-    saveSettingsPatch({
-      engines: { ...fullState.settings.engines, typesafeJev: e.target.checked },
-    });
-  });
-  document.getElementById('sp-eng-h4').addEventListener('change', (e) => {
-    saveSettingsPatch({
-      engines: { ...fullState.settings.engines, geminiHydrogen: e.target.checked },
-    });
-  });
+  }
 
   document.getElementById('sp-reasoning-model').addEventListener('change', (e) => {
     const model = e.target.value.trim() || 'gemini-4-hydrogen';
     saveSettingsPatch({ geminiReasoningModel: model });
+  });
+
+  document.getElementById('sp-language').addEventListener('change', (e) => {
+    saveSettingsPatch({ language: normalizeLang(e.target.value) });
   });
 
   document.getElementById('sp-ui-mode').addEventListener('change', (e) => {
@@ -526,6 +729,9 @@ async function init() {
     } else if (message?.type === MSG.CLEAR_FRAME_HIGHLIGHTS && fullState) {
       fullState.lastResult = null;
       renderAll();
+    } else if (message?.type === MSG.SWITCH_SIDEPANEL_TAB && message.tab) {
+      switchTab(message.tab);
+      chrome.storage.local.remove(SIDEPANEL_TAB_KEY).catch(() => {});
     } else if (message?.type === MSG.SETTINGS_UPDATED) {
       refreshState();
     }

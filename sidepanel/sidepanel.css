@@ -40,9 +40,10 @@ html, body {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   padding: 10px 14px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -201,7 +202,7 @@ html, body {
 
 .engine-toggle-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
   gap: 6px;
 }
 
@@ -220,7 +221,7 @@ html, body {
   cursor: pointer;
 }
 
-.engine-chip:hover {
+.engine-chip:hover:not(:disabled) {
   border-color: var(--border-strong);
 }
 
@@ -230,6 +231,15 @@ html, body {
 
 .engine-chip.missing-key {
   opacity: 0.5;
+}
+
+.engine-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.engine-chip.blocked {
+  text-decoration: line-through;
 }
 
 .engine-dot {
@@ -368,6 +378,31 @@ html, body {
 .option-card.winner {
   border-color: rgba(60, 163, 116, 0.65);
   background: rgba(60, 163, 116, 0.08);
+}
+
+.quick-answer-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(60, 163, 116, 0.14);
+  border: 1px solid rgba(60, 163, 116, 0.55);
+  color: #d6f5e3;
+}
+
+.quick-answer-box span {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.quick-answer-box strong {
+  font-family: var(--mono);
+  font-size: 20px;
+  line-height: 1;
+  color: #ffffff;
 }
 
 .option-head {

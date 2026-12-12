@@ -1,15 +1,26 @@
 import {
   DEFAULT_SETTINGS,
   ENGINES,
+  ENGINE_HEALTH_KEY,
   ENGINE_ORDER,
+  MAX_ACTIVE_ENGINES,
   MSG,
   SECRETS_KEY,
   SELECTORS_KEY,
   SETTINGS_KEY,
+  SIDEPANEL_TAB_KEY,
   TAB_RESULTS_KEY,
 } from '../shared/constants.js';
 import { computeConsensus } from '../shared/consensus.js';
-import { runEnginesInParallel, testGeminiApiKey, testJevApiKey } from './api-clients.js';
+import {
+  runEnginesInParallel,
+  testChromeNano,
+  testGeminiApiKey,
+  testJevApiKey,
+  testLmStudio,
+  testOllamaLocal,
+  warmupLocalModels,
+} from './api-clients.js';
 
 function mergeSettings(stored) {
   return {
@@ -33,6 +44,15 @@ async function getSecrets() {
     geminiApiKey: data[SECRETS_KEY]?.geminiApiKey || '',
     typesafeApiKey: data[SECRETS_KEY]?.typesafeApiKey || '',
   };
+}
+
+async function getEngineHealth() {
+  const data = await chrome.storage.local.get(ENGINE_HEALTH_KEY);
+  return data[ENGINE_HEALTH_KEY] || {};
+}
+
+async function saveEngineHealth(health) {
+  await chrome.storage.local.set({ [ENGINE_HEALTH_KEY]: health || {} });
 }
 
 async function getAllSelectors() {
@@ -78,7 +98,7 @@ async function getActiveTab(senderTab) {
   return tab || null;
 }
 
-function buildPublicState(settings, secrets, selectors, lastResult, hostname) {
+function buildPublicState(settings, secrets, selectors, lastResult, hostname, engineHealth = {}) {
   return {
     settings,
     hasGeminiKey: Boolean(secrets.geminiApiKey?.trim()),
@@ -86,6 +106,7 @@ function buildPublicState(settings, secrets, selectors, lastResult, hostname) {
     hostname,
     selectors,
     lastResult,
+    engineHealth,
   };
 }
 
@@ -99,18 +120,26 @@ async function broadcastToExtensionPages(message) {
 
 async function sendMessageToTabFrame(tabId, frameId, message) {
   try {
-    await chrome.tabs.sendMessage(tabId, message, frameId != null ? { frameId } : undefined);
+    const res = await chrome.tabs.sendMessage(
+      tabId,
+      message,
+      frameId != null ? { frameId } : undefined
+    );
+    return res ?? true;
   } catch {
     // Frame may not have content script injected (e.g. restricted URL)
+    return null;
   }
 }
 
-async function broadcastSettingsUpdated(settings, secrets) {
+async function broadcastSettingsUpdated(settings, secrets, engineHealth = null) {
+  const health = engineHealth || (await getEngineHealth());
   const payload = {
     type: MSG.SETTINGS_UPDATED,
     settings,
     hasGeminiKey: Boolean(secrets.geminiApiKey?.trim()),
     hasTypesafeKey: Boolean(secrets.typesafeApiKey?.trim()),
+    engineHealth: health,
   };
   await broadcastToExtensionPages(payload);
   const tabs = await chrome.tabs.query({});
@@ -123,8 +152,9 @@ function determineActiveEngines(settings, secrets) {
   return ENGINE_ORDER.filter((id) => {
     if (!settings.engines?.[id]) return false;
     const keyField = ENGINES[id]?.requiresKey;
-    return Boolean(keyField && secrets[keyField]?.trim());
-  });
+    if (!keyField) return true;
+    return Boolean(secrets[keyField]?.trim());
+  }).slice(0, MAX_ACTIVE_ENGINES);
 }
 
 function sleep(ms) {
@@ -185,36 +215,36 @@ async function handleAnalyzeTab(senderTab, overrides = {}) {
     return result;
   }
 
-  let frameResults = [];
-  try {
-    frameResults = await chrome.scripting.executeScript({
+  const runExtract = () =>
+    chrome.scripting.executeScript({
       target: { tabId: tab.id, allFrames: true },
       args: [savedSelectors],
-      func: (selectors) => {
-        return globalThis.__ABDE__?.extractFrame?.(selectors) || null;
-      },
+      func: (selectors) => ({
+        hasBridge: Boolean(globalThis.__ABDE__?.extractFrame),
+        data: globalThis.__ABDE__?.extractFrame?.(selectors) || null,
+      }),
     });
+
+  let frameResults = [];
+  try {
+    frameResults = await runExtract();
+    const anyBridge = frameResults.some((entry) => entry?.result?.hasBridge);
+    if (!anyBridge) {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        files: [
+          'content/dom-extractor.js',
+          'content/highlighter.js',
+          'content/visual-picker.js',
+          'content/content.js',
+        ],
+      });
+      frameResults = await runExtract();
+    }
   } catch (err) {
     const result = {
       ok: false,
       error: `No se puede acceder al contenido de esta pestaña (${err?.message || 'página protegida del navegador'}).`,
-      timestamp: Date.now(),
-      hostname,
-    };
-    await setTabResult(tab.id, result);
-    await broadcastToExtensionPages({ type: MSG.ANALYSIS_RESULT, result, tabId: tab.id });
-    return result;
-  }
-
-  const candidates = frameResults
-    .map((entry) => ({ frameId: entry.frameId, data: entry.result }))
-    .filter((item) => item.data && Array.isArray(item.data.options) && item.data.options.length >= 2);
-
-  if (candidates.length === 0) {
-    const result = {
-      ok: false,
-      error:
-        'No se detectaron opciones de pregunta en esta página. Usa el "Selector Visual" en Ajustes para señalar el contenedor y una opción.',
       timestamp: Date.now(),
       hostname,
     };
@@ -224,23 +254,63 @@ async function handleAnalyzeTab(senderTab, overrides = {}) {
     return result;
   }
 
-  // Prefer frame that matched user's saved selectors; otherwise highest option count
-  candidates.sort((a, b) => {
-    if (a.data.usedSavedSelectors !== b.data.usedSavedSelectors) {
-      return a.data.usedSavedSelectors ? -1 : 1;
-    }
-    return b.data.options.length - a.data.options.length;
-  });
+  const candidates = frameResults
+    .map((entry) => ({ frameId: entry.frameId, data: entry.result?.data }))
+    .filter((item) => item.data && Array.isArray(item.data.options) && item.data.options.length >= 2);
 
-  const winner = candidates[0];
+  let winner = null;
+  let screenshotBase64 = null;
+  let screenshotWarning = null;
+
+  if (candidates.length === 0) {
+    try {
+      screenshotBase64 = await captureTabScreenshot(tab);
+      winner = {
+        frameId: 0,
+        visualFallback: true,
+        data: {
+          questionText:
+            'Analiza la captura de pantalla de la pregunta visible y elige la opción correcta según su posición (1 = primera/A, 2 = segunda/B, 3 = tercera/C, 4 = cuarta/D).',
+          mode: 'choice',
+          options: [
+            { id: 'vis_0', text: '1 (A)' },
+            { id: 'vis_1', text: '2 (B)' },
+            { id: 'vis_2', text: '3 (C)' },
+            { id: 'vis_3', text: '4 (D)' },
+          ],
+          usedSavedSelectors: false,
+        },
+      };
+    } catch {
+      const result = {
+        ok: false,
+        error:
+          'No se detectaron opciones de pregunta en esta página. Usa el botón de Selector Visual (icono de mira) en la barra de Análisis para señalar el contenedor y una opción.',
+        timestamp: Date.now(),
+        hostname,
+      };
+      await setTabResult(tab.id, result);
+      await sendMessageToTabFrame(tab.id, 0, { type: MSG.ANALYSIS_RESULT, result });
+      await broadcastToExtensionPages({ type: MSG.ANALYSIS_RESULT, result, tabId: tab.id });
+      return result;
+    }
+  } else {
+    // Prefer frame that matched user's saved selectors; otherwise highest option count
+    candidates.sort((a, b) => {
+      if (a.data.usedSavedSelectors !== b.data.usedSavedSelectors) {
+        return a.data.usedSavedSelectors ? -1 : 1;
+      }
+      return b.data.options.length - a.data.options.length;
+    });
+    winner = candidates[0];
+  }
+
   const includeScreenshot =
     typeof overrides.includeScreenshot === 'boolean'
       ? overrides.includeScreenshot
       : Boolean(settings.includeScreenshot);
 
-  let screenshotBase64 = null;
-  let screenshotWarning = null;
-  if (includeScreenshot) {
+  if (includeScreenshot && !screenshotBase64) {
     try {
       screenshotBase64 = await captureTabScreenshot(tab);
     } catch (err) {
@@ -250,44 +320,83 @@ async function handleAnalyzeTab(senderTab, overrides = {}) {
 
   await clearHighlightsForTab(tab.id);
 
+  const buildResultSnapshot = (results, pendingEngines = []) => {
+    const consensus = computeConsensus(
+      results,
+      winner.data.options,
+      settings.confidenceThreshold
+    );
+    const hasPending = pendingEngines.length > 0;
+    const allDoneFailed = !hasPending && consensus.status === 'error';
+    return {
+      ok: !allDoneFailed,
+      error: allDoneFailed
+        ? consensus.errors.map((e) => `${e.label}: ${e.error}`).join(' | ')
+        : null,
+      timestamp: Date.now(),
+      hostname,
+      frameId: winner.frameId,
+      questionText: winner.data.questionText,
+      mode: winner.data.mode,
+      usedSavedSelectors: Boolean(winner.data.usedSavedSelectors),
+      visualFallback: Boolean(winner.visualFallback),
+      includedScreenshot: Boolean(screenshotBase64),
+      screenshotWarning,
+      pendingEngines,
+      consensus,
+    };
+  };
+
+  // Emit initial pending snapshot immediately so UI shows working engines
+  const initialSnapshot = buildResultSnapshot([], activeEngines);
+  initialSnapshot.ok = true;
+  await setTabResult(tab.id, initialSnapshot);
+  await sendMessageToTabFrame(tab.id, 0, { type: MSG.ANALYSIS_RESULT, result: initialSnapshot });
+  await broadcastToExtensionPages({
+    type: MSG.ANALYSIS_RESULT,
+    result: initialSnapshot,
+    tabId: tab.id,
+  });
+
   const engineResults = await runEnginesInParallel({
     activeEngines,
     questionData: winner.data,
     screenshotBase64,
     secrets,
     settings,
+    onEngineComplete: async ({ completed, pending }) => {
+      const partialSnapshot = buildResultSnapshot(completed, pending);
+      if (pending.length > 0 && partialSnapshot.consensus.status === 'error') {
+        partialSnapshot.ok = true;
+      }
+      await setTabResult(tab.id, partialSnapshot);
+      if (!winner.visualFallback && Object.keys(partialSnapshot.consensus.highlightMap || {}).length > 0) {
+        await sendMessageToTabFrame(tab.id, winner.frameId, {
+          type: MSG.APPLY_HIGHLIGHTS,
+          highlightMap: partialSnapshot.consensus.highlightMap,
+        });
+      }
+      await sendMessageToTabFrame(tab.id, 0, {
+        type: MSG.ANALYSIS_RESULT,
+        result: partialSnapshot,
+      });
+      await broadcastToExtensionPages({
+        type: MSG.ANALYSIS_RESULT,
+        result: partialSnapshot,
+        tabId: tab.id,
+      });
+    },
   });
 
-  const consensus = computeConsensus(
-    engineResults,
-    winner.data.options,
-    settings.confidenceThreshold
-  );
-
-  const result = {
-    ok: consensus.status !== 'error',
-    error:
-      consensus.status === 'error'
-        ? consensus.errors.map((e) => `${e.label}: ${e.error}`).join(' | ')
-        : null,
-    timestamp: Date.now(),
-    hostname,
-    frameId: winner.frameId,
-    questionText: winner.data.questionText,
-    mode: winner.data.mode,
-    usedSavedSelectors: Boolean(winner.data.usedSavedSelectors),
-    includedScreenshot: Boolean(screenshotBase64),
-    screenshotWarning,
-    consensus,
-  };
+  const result = buildResultSnapshot(engineResults, []);
 
   await setTabResult(tab.id, result);
 
-  // Highlight options in the winning frame
-  if (result.ok && Object.keys(consensus.highlightMap || {}).length > 0) {
+  // Final highlight sync in winning frame
+  if (!winner.visualFallback && result.ok && Object.keys(result.consensus.highlightMap || {}).length > 0) {
     await sendMessageToTabFrame(tab.id, winner.frameId, {
       type: MSG.APPLY_HIGHLIGHTS,
-      highlightMap: consensus.highlightMap,
+      highlightMap: result.consensus.highlightMap,
     });
   }
 
@@ -302,9 +411,16 @@ async function handleAnalyzeTab(senderTab, overrides = {}) {
 
 chrome.runtime.onInstalled.addListener(async () => {
   const existing = await chrome.storage.local.get(SETTINGS_KEY);
+  const settings = mergeSettings(existing[SETTINGS_KEY]);
   if (!existing[SETTINGS_KEY]) {
-    await chrome.storage.local.set({ [SETTINGS_KEY]: DEFAULT_SETTINGS });
+    await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
   }
+  warmupLocalModels(settings);
+});
+
+chrome.runtime.onStartup.addListener(async () => {
+  const settings = await getSettings();
+  warmupLocalModels(settings);
 });
 
 chrome.commands.onCommand.addListener(async (command) => {
@@ -335,10 +451,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const tab = await getActiveTab(sender.tab);
         const settings = await getSettings();
         const secrets = await getSecrets();
+        const health = await getEngineHealth();
         const hostname = getHostname(tab?.url || sender.tab?.url || '');
         const selectors = await getSelectorsForHostname(hostname);
         const lastResult = await getTabResult(tab?.id);
-        sendResponse(buildPublicState(settings, secrets, selectors, lastResult, hostname));
+        sendResponse(buildPublicState(settings, secrets, selectors, lastResult, hostname, health));
         return;
       }
 
@@ -351,12 +468,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const tab = await getActiveTab(null);
         const settings = await getSettings();
         const secrets = await getSecrets();
+        const health = await getEngineHealth();
         const hostname = getHostname(tab?.url || '');
         const selectors = await getSelectorsForHostname(hostname);
         const lastResult = await getTabResult(tab?.id);
         sendResponse({
           ok: true,
-          ...buildPublicState(settings, secrets, selectors, lastResult, hostname),
+          ...buildPublicState(settings, secrets, selectors, lastResult, hostname, health),
           secrets,
         });
         return;
@@ -364,30 +482,95 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       if (type === MSG.SAVE_SETTINGS) {
         const currentSettings = await getSettings();
-        const nextSettings = mergeSettings({ ...currentSettings, ...(message.settings || {}) });
-        await chrome.storage.local.set({ [SETTINGS_KEY]: nextSettings });
+        const currentSecrets = await getSecrets();
+        let nextHealth = { ...(await getEngineHealth()) };
 
-        let nextSecrets = await getSecrets();
+        let nextSecrets = currentSecrets;
         if (message.secrets && sender.id === chrome.runtime.id && !sender.tab) {
           nextSecrets = {
             geminiApiKey:
               message.secrets.geminiApiKey !== undefined
                 ? String(message.secrets.geminiApiKey).trim()
-                : nextSecrets.geminiApiKey,
+                : currentSecrets.geminiApiKey,
             typesafeApiKey:
               message.secrets.typesafeApiKey !== undefined
                 ? String(message.secrets.typesafeApiKey).trim()
-                : nextSecrets.typesafeApiKey,
+                : currentSecrets.typesafeApiKey,
           };
           await chrome.storage.local.set({ [SECRETS_KEY]: nextSecrets });
         }
 
-        await broadcastSettingsUpdated(nextSettings, nextSecrets);
+        const nextSettings = mergeSettings({ ...currentSettings, ...(message.settings || {}) });
+
+        // Reset health lock when credentials, provider, or model change
+        if (
+          nextSecrets.geminiApiKey !== currentSecrets.geminiApiKey ||
+          nextSettings.geminiReasoningModel !== currentSettings.geminiReasoningModel
+        ) {
+          delete nextHealth.geminiDecision;
+          delete nextHealth.geminiHydrogen;
+        }
+        if (
+          nextSecrets.typesafeApiKey !== currentSecrets.typesafeApiKey ||
+          nextSettings.jevProvider !== currentSettings.jevProvider ||
+          nextSettings.jevModel !== currentSettings.jevModel ||
+          nextSettings.typesafeEndpoint !== currentSettings.typesafeEndpoint
+        ) {
+          delete nextHealth.typesafeJev;
+        }
+        if (
+          nextSettings.ollamaUrl !== currentSettings.ollamaUrl ||
+          nextSettings.ollamaModel !== currentSettings.ollamaModel
+        ) {
+          delete nextHealth.ollamaLocal;
+        }
+        if (
+          nextSettings.lmStudioUrl !== currentSettings.lmStudioUrl ||
+          nextSettings.lmStudioModel !== currentSettings.lmStudioModel
+        ) {
+          delete nextHealth.lmStudio;
+        }
+
+        // Never enable an engine that failed its latest live test
+        for (const id of ENGINE_ORDER) {
+          if (nextHealth[id]?.ok === false) {
+            nextSettings.engines[id] = false;
+          }
+        }
+
+        // Enforce maximum of MAX_ACTIVE_ENGINES (3) enabled simultaneously
+        const keptEnabled = [];
+        for (const id of ENGINE_ORDER) {
+          if (currentSettings.engines?.[id] && nextSettings.engines[id]) {
+            keptEnabled.push(id);
+          }
+        }
+        for (const id of ENGINE_ORDER) {
+          if (nextSettings.engines[id] && !keptEnabled.includes(id)) {
+            if (keptEnabled.length < MAX_ACTIVE_ENGINES) {
+              keptEnabled.push(id);
+            } else {
+              nextSettings.engines[id] = false;
+            }
+          }
+        }
+
+        await saveEngineHealth(nextHealth);
+        await chrome.storage.local.set({ [SETTINGS_KEY]: nextSettings });
+        await broadcastSettingsUpdated(nextSettings, nextSecrets, nextHealth);
+        if (
+          (nextSettings.engines.chromeNano && !currentSettings.engines?.chromeNano) ||
+          (nextSettings.engines.ollamaLocal && !currentSettings.engines?.ollamaLocal) ||
+          (nextSettings.engines.lmStudio && !currentSettings.engines?.lmStudio)
+        ) {
+          warmupLocalModels(nextSettings);
+        }
         sendResponse({
           ok: true,
           settings: nextSettings,
           hasGeminiKey: Boolean(nextSecrets.geminiApiKey),
           hasTypesafeKey: Boolean(nextSecrets.typesafeApiKey),
+          engineHealth: nextHealth,
         });
         return;
       }
@@ -405,28 +588,65 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
 
         const testMode = message.mode === 'live' ? 'live' : 'key';
+        let res;
 
         if (message.provider === 'gemini') {
           const keyToTest =
             message.apiKey !== undefined ? message.apiKey : secrets.geminiApiKey;
-          const res = await testGeminiApiKey(
+          res = await testGeminiApiKey(
             keyToTest,
             mergedSettings.geminiReasoningModel,
             testMode
           );
-          sendResponse(res);
-          return;
-        }
-
-        if (message.provider === 'jev') {
+        } else if (message.provider === 'jev') {
           const keyToTest =
             message.apiKey !== undefined ? message.apiKey : secrets.typesafeApiKey;
-          const res = await testJevApiKey(keyToTest, mergedSettings, testMode);
-          sendResponse(res);
+          res = await testJevApiKey(keyToTest, mergedSettings, testMode);
+        } else if (message.provider === 'chromeNano') {
+          res = await testChromeNano(testMode);
+        } else if (message.provider === 'ollama') {
+          res = await testOllamaLocal(mergedSettings, testMode);
+        } else if (message.provider === 'lmStudio') {
+          res = await testLmStudio(mergedSettings, testMode);
+        } else {
+          sendResponse({ ok: false, message: 'Proveedor desconocido.' });
           return;
         }
 
-        sendResponse({ ok: false, message: 'Proveedor desconocido.' });
+        const nextSecrets = { ...secrets };
+        let secretsChanged = false;
+        const testedKey = typeof message.apiKey === 'string' ? message.apiKey.trim() : '';
+        if (res?.ok && testedKey) {
+          if (message.provider === 'gemini' && nextSecrets.geminiApiKey !== testedKey) {
+            nextSecrets.geminiApiKey = testedKey;
+            secretsChanged = true;
+          } else if (message.provider === 'jev' && nextSecrets.typesafeApiKey !== testedKey) {
+            nextSecrets.typesafeApiKey = testedKey;
+            secretsChanged = true;
+          }
+        }
+        if (secretsChanged) {
+          await chrome.storage.local.set({ [SECRETS_KEY]: nextSecrets });
+        }
+
+        if (res?.engineResults || secretsChanged) {
+          const nextHealth = res?.engineResults
+            ? { ...(await getEngineHealth()), ...res.engineResults }
+            : await getEngineHealth();
+          const nextSettings = mergeSettings(currentSettings);
+          if (res?.engineResults) {
+            for (const [engId, status] of Object.entries(res.engineResults)) {
+              if (status && status.ok === false) {
+                nextSettings.engines[engId] = false;
+              }
+            }
+            await saveEngineHealth(nextHealth);
+            await chrome.storage.local.set({ [SETTINGS_KEY]: nextSettings });
+          }
+          await broadcastSettingsUpdated(nextSettings, nextSecrets, nextHealth);
+        }
+
+        sendResponse(res);
         return;
       }
 
@@ -482,6 +702,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const tab = await getActiveTab(sender.tab);
         if (tab?.id != null) {
           await clearHighlightsForTab(tab.id);
+          await setTabResult(tab.id, null);
           await sendMessageToTabFrame(tab.id, 0, { type: MSG.CLEAR_FRAME_HIGHLIGHTS });
         }
         await broadcastToExtensionPages({ type: MSG.CLEAR_FRAME_HIGHLIGHTS, tabId: tab?.id });
@@ -513,19 +734,45 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (type === MSG.TOGGLE_FLOATING) {
         const tab = await getActiveTab(sender.tab);
         const settings = await getSettings();
+        const currentlyVisible = settings.floatingVisible !== false && settings.uiMode !== 'sidepanel';
         const nextVisible =
-          typeof message.visible === 'boolean' ? message.visible : !settings.floatingVisible;
-        const nextSettings = mergeSettings({ ...settings, floatingVisible: nextVisible });
+          typeof message.visible === 'boolean' ? message.visible : !currentlyVisible;
+        const nextUiMode =
+          nextVisible && settings.uiMode === 'sidepanel' ? 'both' : settings.uiMode;
+        const nextSettings = mergeSettings({
+          ...settings,
+          floatingVisible: nextVisible,
+          uiMode: nextUiMode,
+        });
         await chrome.storage.local.set({ [SETTINGS_KEY]: nextSettings });
         const secrets = await getSecrets();
         await broadcastSettingsUpdated(nextSettings, secrets);
         if (tab?.id != null) {
-          await sendMessageToTabFrame(tab.id, 0, {
+          let delivered = await sendMessageToTabFrame(tab.id, 0, {
             type: MSG.TOGGLE_FLOATING,
             visible: nextVisible,
           });
+          if (nextVisible && !delivered) {
+            try {
+              await chrome.scripting.executeScript({
+                target: { tabId: tab.id, allFrames: true },
+                files: [
+                  'content/dom-extractor.js',
+                  'content/highlighter.js',
+                  'content/visual-picker.js',
+                  'content/content.js',
+                ],
+              });
+              delivered = await sendMessageToTabFrame(tab.id, 0, {
+                type: MSG.TOGGLE_FLOATING,
+                visible: true,
+              });
+            } catch {
+              // Restricted page (e.g. chrome://) where content scripts cannot run
+            }
+          }
         }
-        sendResponse({ ok: true, floatingVisible: nextVisible });
+        sendResponse({ ok: true, floatingVisible: nextVisible, settings: nextSettings });
         return;
       }
 
@@ -534,12 +781,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const tab = await getActiveTab(sender.tab);
         if (tab?.id != null) {
           await clearHighlightsForTab(tab.id);
+          await setTabResult(tab.id, null);
           await sendMessageToTabFrame(tab.id, 0, { type: MSG.CLEAR_FRAME_HIGHLIGHTS });
           await broadcastToExtensionPages({ type: MSG.CLEAR_FRAME_HIGHLIGHTS, tabId: tab.id });
           if (settings.autoAnalyzeOnChange) {
             await handleAnalyzeTab(tab);
           }
         }
+        sendResponse({ ok: true });
+        return;
+      }
+
+      if (type === MSG.OPEN_SIDEPANEL_SETTINGS) {
+        const windowId = sender.tab?.windowId;
+        if (windowId != null) {
+          chrome.sidePanel.open({ windowId }).catch(() => {});
+        }
+        await chrome.storage.session.set({ [SIDEPANEL_TAB_KEY]: 'settings' });
+        await broadcastToExtensionPages({ type: MSG.SWITCH_SIDEPANEL_TAB, tab: 'settings' });
         sendResponse({ ok: true });
         return;
       }

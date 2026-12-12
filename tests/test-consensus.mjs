@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { DEFAULT_SETTINGS } from '../shared/constants.js';
+import { DEFAULT_SETTINGS, MAX_ACTIVE_ENGINES } from '../shared/constants.js';
 import { computeConsensus } from '../shared/consensus.js';
 import {
   buildGeminiDecisionPayload,
   buildGeminiHydrogenPayload,
+  buildLmStudioPayload,
+  buildOllamaPayload,
   buildTypesafeJevPayload,
   parseGeminiDecisionResponse,
   parseGeminiHydrogenResponse,
+  parseLmStudioResponse,
+  parseOllamaResponse,
   parseTypesafeJevResponse,
   resolveJevConfig,
   resolveTypesafeUrl,
@@ -310,6 +314,91 @@ function testApiPayloadsAndParsers() {
   assert.equal(h4Parsed.reasoning, '429 significa Too Many Requests.');
 }
 
+function testLocalEnginesAndMaxLimit() {
+  assert.equal(MAX_ACTIVE_ENGINES, 3);
+  assert.equal(DEFAULT_SETTINGS.engines.chromeNano, false);
+  assert.equal(DEFAULT_SETTINGS.engines.ollamaLocal, false);
+  assert.equal(DEFAULT_SETTINGS.engines.lmStudio, false);
+
+  const qChoice = {
+    pageTitle: 'Quiz',
+    questionText: '¿Código para Too Many Requests?',
+    mode: 'choice',
+    options: OPTIONS,
+  };
+
+  const ollamaPayload = buildOllamaPayload(qChoice, 'IMG64', 'gemma3:4b');
+  assert.equal(ollamaPayload.model, 'gemma3:4b');
+  assert.equal(ollamaPayload.stream, false);
+  assert.deepEqual(ollamaPayload.messages[0].images, ['IMG64']);
+
+  const ollamaParsed = parseOllamaResponse(
+    {
+      message: {
+        content: JSON.stringify({
+          selected_ids: ['opt_2'],
+          option_scores: [
+            { id: 'opt_0', probability: 0.05 },
+            { id: 'opt_1', probability: 0.05 },
+            { id: 'opt_2', probability: 0.85 },
+            { id: 'opt_3', probability: 0.05 },
+          ],
+          confidence: 0.85,
+          reasoning: '429 es Too Many Requests.',
+        }),
+      },
+    },
+    OPTIONS,
+    'choice'
+  );
+  assert.equal(ollamaParsed.engineId, 'ollamaLocal');
+  assert.deepEqual(ollamaParsed.selectedIds, ['opt_2']);
+
+  const lmsPayload = buildLmStudioPayload(qChoice, 'IMG64', '');
+  assert.equal(lmsPayload.model, 'local-model');
+  assert.equal(Array.isArray(lmsPayload.messages[0].content), true);
+  assert.equal(lmsPayload.messages[0].content[1].type, 'image_url');
+
+  const lmsParsed = parseLmStudioResponse(
+    {
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              selected_ids: ['opt_2'],
+              option_scores: [
+                { id: 'opt_0', probability: 0.02 },
+                { id: 'opt_1', probability: 0.03 },
+                { id: 'opt_2', probability: 0.92 },
+                { id: 'opt_3', probability: 0.03 },
+              ],
+              confidence: 0.92,
+              reasoning: '429 indica límite de tasa.',
+            }),
+          },
+        },
+      ],
+    },
+    OPTIONS,
+    'choice'
+  );
+  assert.equal(lmsParsed.engineId, 'lmStudio');
+  assert.deepEqual(lmsParsed.selectedIds, ['opt_2']);
+
+  const nanoResult = {
+    engineId: 'chromeNano',
+    ok: true,
+    selectedIds: ['opt_2'],
+    probabilities: { opt_0: 0.05, opt_1: 0.05, opt_2: 0.85, opt_3: 0.05 },
+    confidence: 0.85,
+    reasoning: 'Local Chrome Nano.',
+  };
+
+  const localConsensus = computeConsensus([nanoResult, ollamaParsed, lmsParsed], OPTIONS, 80);
+  assert.equal(localConsensus.status, 'consensus_high');
+  assert.deepEqual(localConsensus.winningIds, ['opt_2']);
+}
+
 testConsensusHighThreeEngines();
 testConsensusWeakBelowThreshold();
 testDisagreementDifferentColors();
@@ -317,5 +406,6 @@ testPartialFailureAndSingleEngine();
 testAllFailed();
 testMultiSelectNoulConsensus();
 testApiPayloadsAndParsers();
+testLocalEnginesAndMaxLimit();
 
-console.log('All 7 ABDEXamin4tor test suites passed.');
+console.log('All 8 ABDEXamin4tor test suites passed.');

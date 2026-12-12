@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ABDEXamin4tor Side Panel</title>
+  <title>ABDEXamin4tor Panel lateral</title>
+  <link rel="stylesheet" href="../shared/ui-components.css" />
   <link rel="stylesheet" href="sidepanel.css" />
 </head>
 <body>
@@ -20,21 +21,18 @@
     </header>
 
     <nav class="tabs">
-      <button type="button" class="tab-btn active" data-tab="analysis">Análisis</button>
-      <button type="button" class="tab-btn" data-tab="settings">Ajustes</button>
+      <button type="button" class="tab-btn active" data-tab="analysis" data-i18n="tabAnalysis">Análisis</button>
+      <button type="button" class="tab-btn" data-tab="settings" data-i18n="tabSettings">Ajustes</button>
     </nav>
 
     <main class="content">
       <section id="tab-analysis" class="tab-panel">
-        <div class="toolbar">
-          <button type="button" class="btn primary" id="sp-analyze-btn"></button>
-          <button type="button" class="btn secondary" id="sp-clear-btn"></button>
-        </div>
+        <div id="sp-analyze-toolbar"></div>
 
         <div class="card compact">
           <div class="quota-bar">
-            <span class="card-title">Motores a ejecutar</span>
-            <span class="quota-badge" id="sp-quota-badge">0 peticiones / análisis</span>
+            <span class="card-title" data-i18n="enginesToRun">Motores a ejecutar</span>
+            <span class="quota-badge" id="sp-quota-badge">0/3</span>
           </div>
           <div class="engine-toggle-grid" id="sp-engine-selector"></div>
           <div class="quota-warn hidden" id="sp-quota-warn"></div>
@@ -42,8 +40,8 @@
 
         <label class="toggle-card">
           <div>
-            <div class="toggle-title">Incluir captura de pantalla</div>
-            <div class="toggle-sub">Envía imagen de la pestaña junto al texto DOM</div>
+            <div class="toggle-title" data-i18n="includeScreenshot">Incluir captura de pantalla</div>
+            <div class="toggle-sub" data-i18n="includeScreenshotSub">Envía imagen de la pestaña junto al texto DOM</div>
           </div>
           <input type="checkbox" id="sp-shot-toggle" />
         </label>
@@ -55,54 +53,95 @@
 
       <section id="tab-settings" class="tab-panel hidden">
         <div class="card">
-          <div class="card-title">Claves de API (locales)</div>
+          <div class="card-title" data-i18n="apiKeysTitle">Claves de API (locales)</div>
           <label class="field">
-            <span>Modo de verificación al pulsar "Probar"</span>
+            <span data-i18n="testModeLabel">Modo de verificación al pulsar "Probar"</span>
             <select id="sp-test-mode">
-              <option value="key">Solo comprobar clave (0 tokens)</option>
-              <option value="live">Prueba real (ejecuta 1 consulta al modelo)</option>
+              <option value="key" data-i18n="testModeKey">Solo comprobar clave (0 tokens)</option>
+              <option value="live" data-i18n="testModeLive">Prueba real (ejecuta 1 consulta al modelo)</option>
             </select>
           </label>
           <label class="field">
-            <span>GEMINI_API_KEY (Decision 1 y Gemini 4 Hydrogen)</span>
+            <span data-i18n="geminiKeyLabel">GEMINI_API_KEY (Decision 1 y Gemini 4 Hydrogen)</span>
             <div class="secret-row">
               <input type="password" id="sp-gemini-key" placeholder="AIza..." autocomplete="off" />
               <button type="button" class="mini-btn eye-btn" data-target="sp-gemini-key"></button>
-              <button type="button" class="mini-btn test-btn" id="sp-test-gemini-btn">Probar</button>
+              <button type="button" class="mini-btn test-btn" id="sp-test-gemini-btn" data-i18n="testBtn">Probar</button>
             </div>
           </label>
           <div class="key-test-status hidden" id="sp-gemini-test-status"></div>
 
           <label class="field">
-            <span>Proveedor Jev (opcional)</span>
+            <span data-i18n="jevProviderLabel">Proveedor Jev (opcional)</span>
             <select id="sp-jev-provider"></select>
           </label>
           <label class="field">
-            <span>API Key para Jev (OpenRouter / Vercel AI Gateway / TypeSafe)</span>
+            <span data-i18n="jevKeyLabel">API Key para Jev (OpenRouter / Vercel AI Gateway / TypeSafe)</span>
             <div class="secret-row">
               <input type="password" id="sp-typesafe-key" placeholder="sk-or-v1-... / vck_... / jv_live_..." autocomplete="off" />
               <button type="button" class="mini-btn eye-btn" data-target="sp-typesafe-key"></button>
-              <button type="button" class="mini-btn test-btn" id="sp-test-jev-btn">Probar</button>
+              <button type="button" class="mini-btn test-btn" id="sp-test-jev-btn" data-i18n="testBtn">Probar</button>
             </div>
           </label>
           <div class="key-test-status hidden" id="sp-jev-test-status"></div>
 
           <label class="field">
-            <span>Modelo Jev (vacío = automático según proveedor)</span>
+            <span data-i18n="jevModelLabel">Modelo Jev (vacío = automático según proveedor)</span>
             <input type="text" id="sp-jev-model" placeholder="typesafe/jev-1.14 o typesafe-ai/jev" />
           </label>
           <label class="field" id="sp-typesafe-url-wrap">
-            <span>Endpoint TypeSafe directo (solo si no usas OpenRouter, Vercel ni jv_live_)</span>
+            <span data-i18n="typesafeUrlLabel">Endpoint TypeSafe directo (solo si no usas OpenRouter, Vercel ni jv_live_)</span>
             <input type="url" id="sp-typesafe-url" placeholder="https://api.typesafe.ai/v1/systemone" />
           </label>
           <div class="save-row">
-            <button type="button" class="btn primary small" id="sp-save-keys-btn">Guardar claves</button>
+            <button type="button" class="btn primary small" id="sp-save-keys-btn" data-i18n="saveKeys">Guardar claves</button>
             <span class="feedback" id="sp-keys-feedback"></span>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-title">Motores de análisis</div>
+          <div class="card-title" data-i18n="localEnginesTitle">Motores locales gratuitos (sin API Key)</div>
+          <div class="quota-bar">
+            <span class="hint">Chrome Nano (Built-in AI)</span>
+            <button type="button" class="mini-btn test-btn" id="sp-test-nano-btn" data-i18n="testBtn">Probar</button>
+          </div>
+          <div class="key-test-status hidden" id="sp-nano-test-status"></div>
+
+          <label class="field">
+            <span data-i18n="ollamaUrlLabel">Ollama URL (ej. http://localhost:11434)</span>
+            <input type="url" id="sp-ollama-url" placeholder="http://localhost:11434" />
+          </label>
+          <label class="field">
+            <span data-i18n="ollamaModelLabel">Modelo Ollama</span>
+            <div class="secret-row">
+              <input type="text" id="sp-ollama-model" list="sp-ollama-models" placeholder="gemma3:4b" />
+              <datalist id="sp-ollama-models"></datalist>
+              <button type="button" class="mini-btn test-btn" id="sp-test-ollama-btn" data-i18n="testBtn">Probar</button>
+            </div>
+          </label>
+          <div class="key-test-status hidden" id="sp-ollama-test-status"></div>
+
+          <label class="field">
+            <span data-i18n="lmStudioUrlLabel">LM Studio URL (ej. http://localhost:1234)</span>
+            <input type="url" id="sp-lmstudio-url" placeholder="http://localhost:1234" />
+          </label>
+          <label class="field">
+            <span data-i18n="lmStudioModelLabel">Modelo LM Studio (vacío = modelo cargado)</span>
+            <div class="secret-row">
+              <input type="text" id="sp-lmstudio-model" placeholder="local-model" />
+              <button type="button" class="mini-btn test-btn" id="sp-test-lmstudio-btn" data-i18n="testBtn">Probar</button>
+            </div>
+          </label>
+          <div class="key-test-status hidden" id="sp-lmstudio-test-status"></div>
+
+          <div class="save-row">
+            <button type="button" class="btn primary small" id="sp-save-local-btn" data-i18n="saveLocal">Guardar locales</button>
+            <span class="feedback" id="sp-local-feedback"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" data-i18n="analysisEnginesTitle">Motores de análisis (máx. 3 simultáneos)</div>
           <label class="check-row">
             <span><span class="swatch" style="background:#5b8def"></span>Gemini Decision 1 <em id="key-badge-d1"></em></span>
             <input type="checkbox" id="sp-eng-d1" />
@@ -115,40 +154,59 @@
             <span><span class="swatch" style="background:#3ba99c"></span>Gemini 4 Hydrogen <em id="key-badge-h4"></em></span>
             <input type="checkbox" id="sp-eng-h4" />
           </label>
+          <label class="check-row">
+            <span><span class="swatch" style="background:#7c9a6d"></span>Chrome Nano (Local) <em id="key-badge-nano"></em></span>
+            <input type="checkbox" id="sp-eng-nano" />
+          </label>
+          <label class="check-row">
+            <span><span class="swatch" style="background:#c48a5a"></span>Ollama (Local) <em id="key-badge-ollama"></em></span>
+            <input type="checkbox" id="sp-eng-ollama" />
+          </label>
+          <label class="check-row">
+            <span><span class="swatch" style="background:#8f87c8"></span>LM Studio (Local) <em id="key-badge-lmstudio"></em></span>
+            <input type="checkbox" id="sp-eng-lmstudio" />
+          </label>
           <label class="field">
-            <span>ID modelo de razonamiento Gemini (Interactions v1)</span>
+            <span data-i18n="reasoningModelLabel">ID modelo de razonamiento Gemini (Interactions v1)</span>
             <input type="text" id="sp-reasoning-model" list="sp-reasoning-models" placeholder="gemini-4-hydrogen" />
             <datalist id="sp-reasoning-models"></datalist>
           </label>
         </div>
 
         <div class="card">
-          <div class="card-title">Interfaz y comportamiento</div>
+          <div class="card-title" data-i18n="uiBehaviorTitle">Interfaz y comportamiento</div>
           <label class="field">
-            <span>Modo de visualización</span>
-            <select id="sp-ui-mode">
-              <option value="both">Ambos (Panel flotante + Side Panel)</option>
-              <option value="floating">Solo panel flotante</option>
-              <option value="sidepanel">Solo Side Panel</option>
+            <span data-i18n="languageLabel">Idioma / Language</span>
+            <select id="sp-language">
+              <option value="es">Español (ES)</option>
+              <option value="en">English (EN)</option>
             </select>
           </label>
           <label class="field">
-            <span>Umbral de confianza para consenso alto: <strong id="sp-thresh-label">80%</strong></span>
+            <span data-i18n="uiModeLabel">Modo de visualización</span>
+            <select id="sp-ui-mode">
+              <option value="both" data-i18n="uiBoth">Ambos (Panel flotante + Panel lateral)</option>
+              <option value="floating" data-i18n="uiFloating">Solo panel flotante</option>
+              <option value="sidepanel" data-i18n="uiSidepanel">Solo panel lateral</option>
+            </select>
+          </label>
+          <label class="field">
+            <span><span data-i18n="thresholdLabel">Umbral de confianza para consenso alto</span>: <strong id="sp-thresh-label">80%</strong></span>
             <input type="range" id="sp-thresh-range" min="50" max="99" value="80" />
           </label>
           <label class="check-row">
-            <span>Re-analizar automáticamente al cambiar pregunta (SPA)</span>
+            <span data-i18n="spaAutoLabel">Re-analizar automáticamente al cambiar pregunta (SPA)</span>
             <input type="checkbox" id="sp-spa-toggle" />
           </label>
-          <div class="hint">En capa gratuita de Google AI Studio, activar varios motores con re-análisis SPA puede alcanzar el límite de peticiones por minuto (RPM).</div>
+          <div class="hint" data-i18n="spaQuotaHint">En capa gratuita de Google AI Studio, activar varios motores con re-análisis SPA puede alcanzar el límite de peticiones por minuto (RPM).</div>
         </div>
 
         <div class="card">
-          <div class="card-title">Selector Visual por dominio</div>
+          <div class="card-title" data-i18n="visualPickerTitle">Selector Visual por dominio</div>
           <div class="hint" id="sp-selector-info">Sin selectores guardados (detección automática).</div>
           <div class="toolbar">
             <button type="button" class="btn secondary" id="sp-picker-btn"></button>
-            <button type="button" class="btn secondary" id="sp-reset-sel-btn">Resetear</button>
+            <button type="button" class="btn secondary" id="sp-reset-sel-btn" data-i18n="resetBtn">Resetear</button>
           </div>
         </div>
       </section>

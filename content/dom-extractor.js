@@ -191,6 +191,57 @@
         }
         return null;
       },
+      () => {
+        // Sequential A/B/C/D letter-badge option cards
+        const letterRe = /^([A-J])(?:\s|[).\:-])(.+)$/;
+        const parents = document.querySelectorAll('div, ul, ol, section, form');
+        for (const parent of parents) {
+          if (parent.closest('nav, aside, header, footer, #abde-floating-root')) continue;
+          if (!isElementVisible(parent)) continue;
+          const children = [...parent.children].filter(isElementVisible);
+          if (children.length < 2 || children.length > 10) continue;
+
+          const allSequential = children.every((child, idx) => {
+            const txt = cleanText(child.innerText || child.textContent);
+            const match = txt.match(letterRe);
+            return Boolean(match && match[1] === String.fromCharCode(65 + idx) && match[2].trim().length > 0);
+          });
+          if (allSequential) {
+            const container =
+              parent.closest('.question-card, .question, section, article, main, form') ||
+              parent.parentElement ||
+              parent;
+            return { container, optionEls: children };
+          }
+        }
+        return null;
+      },
+      () => {
+        // Broadened Spanish/English option sibling groups
+        const candidates = [
+          ...document.querySelectorAll('[class*="opcion" i], [class*="option" i], [class*="respuesta" i]'),
+        ].filter(
+          (el) => !el.closest('nav, aside, header, footer, #abde-floating-root') && isElementVisible(el)
+        );
+        const byParent = new Map();
+        for (const el of candidates) {
+          const parent = el.parentElement;
+          if (!parent) continue;
+          if (!byParent.has(parent)) byParent.set(parent, []);
+          byParent.get(parent).push(el);
+        }
+        for (const [parent, group] of byParent.entries()) {
+          if (group.length < 2 || group.length > 10) continue;
+          if (group.every((el) => cleanText(el.innerText || el.textContent).length > 0)) {
+            const container =
+              parent.closest('.question-card, .question, section, article, main, form') ||
+              parent.parentElement ||
+              parent;
+            return { container, optionEls: group };
+          }
+        }
+        return null;
+      },
     ];
 
     for (const run of strategies) {

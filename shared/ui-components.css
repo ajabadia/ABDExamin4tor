@@ -1,0 +1,49 @@
+.abde-action-bar {
+  display: flex;
+  gap: 6px;
+}
+
+.abde-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.abde-btn-primary {
+  flex: 1;
+  background: #ececef;
+  color: #111113;
+}
+
+.abde-btn-primary:hover:not(:disabled) {
+  background: #ffffff;
+}
+
+.abde-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.abde-btn-secondary,
+.abde-btn-icon {
+  background: var(--surface-2, #242429);
+  border-color: var(--border-strong, #3f3f46);
+  color: var(--text, #ececef);
+}
+
+.abde-btn-icon {
+  padding: 8px 10px;
+}
+
+.abde-btn-secondary:hover,
+.abde-btn-icon:hover {
+  background: #2c2c33;
+}

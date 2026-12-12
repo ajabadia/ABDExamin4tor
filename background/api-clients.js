@@ -295,22 +295,41 @@ export function parseTypesafeJevResponse(raw, options, mode) {
 // Gemini 4 Hydrogen (POST /v1/interactions with structured JSON output)
 // ---------------------------------------------------------------------------
 
-export function buildGeminiHydrogenPayload(
-  questionData,
-  screenshotBase64 = null,
-  modelId = 'gemini-4-hydrogen'
-) {
-  const resolvedModel = String(modelId || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
+const STRUCTURED_DECISION_SCHEMA = {
+  type: 'object',
+  properties: {
+    selected_ids: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    option_scores: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          probability: { type: 'number' },
+        },
+        required: ['id', 'probability'],
+      },
+    },
+    confidence: { type: 'number' },
+    reasoning: { type: 'string' },
+  },
+  required: ['selected_ids', 'option_scores', 'confidence', 'reasoning'],
+};
+
+function buildStructuredDecisionPrompt(questionData) {
   const isMulti = questionData.mode === 'noul';
-  const prompt = [
+  return [
     'Eres un asistente académico experto y riguroso.',
     isMulti
       ? 'Esta pregunta es de SELECCIÓN MÚLTIPLE (pueden ser correctas una, varias o todas las opciones).'
       : 'Esta pregunta es de OPCIÓN ÚNICA (solo exactamente una opción es correcta).',
-    'Analiza el enunciado, resuelve cualquier cálculo o razonamiento paso a paso internamente, y devuelve EXCLUSIVAMENTE el JSON estructurado pedido.',
+    'Analiza el enunciado, resuelve cualquier cálculo o razonamiento paso a paso internamente, y devuelve EXCLUSIVAMENTE un objeto JSON válido con las claves: selected_ids, option_scores, confidence y reasoning.',
     'Reglas:',
     '- Usa exactamente los IDs de opción proporcionados (ej. "opt_0", "opt_1", ...).',
-    '- En option_scores incluye todas las opciones con su probabilidad estimada entre 0 y 1.',
+    '- En option_scores incluye todas las opciones como { "id": "...", "probability": 0.0..1.0 }.',
     isMulti
       ? '- En selección múltiple, cada probabilidad representa la probabilidad independiente de que esa opción sea correcta (0 a 1), y selected_ids contiene todas las opciones con probabilidad >= 0.5.'
       : '- En opción única, las probabilidades de option_scores deben sumar aproximadamente 1.0 y selected_ids debe tener un único elemento (el de mayor probabilidad).',
@@ -319,6 +338,15 @@ export function buildGeminiHydrogenPayload(
     '',
     buildQuestionPromptText(questionData),
   ].join('\n');
+}
+
+export function buildGeminiHydrogenPayload(
+  questionData,
+  screenshotBase64 = null,
+  modelId = 'gemini-4-hydrogen'
+) {
+  const resolvedModel = String(modelId || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
+  const prompt = buildStructuredDecisionPrompt(questionData);
 
   const input = screenshotBase64
     ? [
@@ -334,29 +362,7 @@ export function buildGeminiHydrogenPayload(
     response_format: {
       type: 'text',
       mime_type: 'application/json',
-      schema: {
-        type: 'object',
-        properties: {
-          selected_ids: {
-            type: 'array',
-            items: { type: 'string' },
-          },
-          option_scores: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                id: { type: 'string' },
-                probability: { type: 'number' },
-              },
-              required: ['id', 'probability'],
-            },
-          },
-          confidence: { type: 'number' },
-          reasoning: { type: 'string' },
-        },
-        required: ['selected_ids', 'option_scores', 'confidence', 'reasoning'],
-      },
+      schema: STRUCTURED_DECISION_SCHEMA,
     },
   };
 }
@@ -387,13 +393,13 @@ function extractInteractionJsonText(raw) {
   throw new Error('Gemini 4 Hydrogen no devolvió texto JSON en la respuesta');
 }
 
-export function parseGeminiHydrogenResponse(raw, options, mode) {
-  const rawText = extractInteractionJsonText(raw);
-  const cleaned = rawText
+export function parseStructuredModelJson(rawText, options, mode, engineId) {
+  const cleaned = String(rawText || '')
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '');
-  const parsed = JSON.parse(cleaned);
+  const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+  const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
 
   const validIds = new Set((options || []).map((o) => o.id));
   const probabilities = {};
@@ -436,13 +442,167 @@ export function parseGeminiHydrogenResponse(raw, options, mode) {
   const confidence = clampProb(parsed.confidence ?? fallbackConf);
 
   return {
-    engineId: 'geminiHydrogen',
+    engineId,
     ok: true,
     selectedIds,
     probabilities,
     confidence,
     reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning.trim() : null,
   };
+}
+
+export function parseGeminiHydrogenResponse(raw, options, mode) {
+  const rawText = extractInteractionJsonText(raw);
+  return parseStructuredModelJson(rawText, options, mode, 'geminiHydrogen');
+}
+
+// ---------------------------------------------------------------------------
+// Chrome Built-in AI — Gemini Nano (LanguageModel API, 100% local / free)
+// ---------------------------------------------------------------------------
+
+async function callChromeNano(questionData) {
+  const LM = globalThis.LanguageModel;
+  if (!LM) {
+    throw new Error('LanguageModel API (Chrome Nano) no disponible en este navegador.');
+  }
+
+  const availability = await LM.availability({
+    expectedInputs: [{ type: 'text' }],
+    expectedOutputs: [{ type: 'text' }],
+  });
+  if (availability === 'unavailable') {
+    throw new Error('Gemini Nano no está disponible en este dispositivo.');
+  }
+
+  const session = await LM.create({
+    expectedInputs: [{ type: 'text' }],
+    expectedOutputs: [{ type: 'text' }],
+  });
+
+  try {
+    const prompt = buildStructuredDecisionPrompt(questionData);
+    let rawText;
+    try {
+      rawText = await session.prompt(prompt, {
+        responseConstraint: STRUCTURED_DECISION_SCHEMA,
+      });
+    } catch {
+      rawText = await session.prompt(prompt);
+    }
+    return parseStructuredModelJson(rawText, questionData.options, questionData.mode, 'chromeNano');
+  } finally {
+    session.destroy?.();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Ollama Local (POST http://localhost:11434/api/chat, 100% local / free)
+// ---------------------------------------------------------------------------
+
+export function buildOllamaPayload(
+  questionData,
+  screenshotBase64 = null,
+  modelId = 'gemma3:4b'
+) {
+  const resolvedModel = String(modelId || 'gemma3:4b').trim() || 'gemma3:4b';
+  const prompt = buildStructuredDecisionPrompt(questionData);
+  const message = {
+    role: 'user',
+    content: prompt,
+  };
+  if (screenshotBase64) {
+    message.images = [screenshotBase64];
+  }
+  return {
+    model: resolvedModel,
+    stream: false,
+    format: STRUCTURED_DECISION_SCHEMA,
+    messages: [message],
+  };
+}
+
+export function parseOllamaResponse(raw, options, mode) {
+  const rawText = raw?.message?.content || raw?.response || '';
+  if (!String(rawText).trim()) {
+    throw new Error('Ollama no devolvió contenido en la respuesta.');
+  }
+  return parseStructuredModelJson(rawText, options, mode, 'ollamaLocal');
+}
+
+async function callOllamaLocal(questionData, screenshotBase64, settings) {
+  const baseUrl = String(settings.ollamaUrl || 'http://localhost:11434')
+    .trim()
+    .replace(/\/+$/, '');
+  const payload = buildOllamaPayload(questionData, screenshotBase64, settings.ollamaModel);
+  const raw = await fetchWithRetry(
+    `${baseUrl}/api/chat`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    { maxRetries: 0, timeoutMs: 45000 }
+  );
+  return parseOllamaResponse(raw, questionData.options, questionData.mode);
+}
+
+// ---------------------------------------------------------------------------
+// LM Studio Local (OpenAI-compatible /v1/chat/completions, 100% local / free)
+// ---------------------------------------------------------------------------
+
+export function buildLmStudioPayload(
+  questionData,
+  screenshotBase64 = null,
+  modelId = ''
+) {
+  const prompt = buildStructuredDecisionPrompt(questionData);
+  const content = screenshotBase64
+    ? [
+        { type: 'text', text: prompt },
+        {
+          type: 'image_url',
+          image_url: { url: `data:image/jpeg;base64,${screenshotBase64}` },
+        },
+      ]
+    : prompt;
+
+  return {
+    model: String(modelId || '').trim() || 'local-model',
+    temperature: 0.1,
+    messages: [{ role: 'user', content }],
+    response_format: {
+      type: 'json_schema',
+      json_schema: {
+        name: 'abde_decision',
+        schema: STRUCTURED_DECISION_SCHEMA,
+      },
+    },
+  };
+}
+
+export function parseLmStudioResponse(raw, options, mode) {
+  const rawText = raw?.choices?.[0]?.message?.content || raw?.choices?.[0]?.text || '';
+  if (!String(rawText).trim()) {
+    throw new Error('LM Studio no devolvió contenido en la respuesta.');
+  }
+  return parseStructuredModelJson(rawText, options, mode, 'lmStudio');
+}
+
+async function callLmStudio(questionData, screenshotBase64, settings) {
+  const baseUrl = String(settings.lmStudioUrl || 'http://localhost:1234')
+    .trim()
+    .replace(/\/+$/, '');
+  const payload = buildLmStudioPayload(questionData, screenshotBase64, settings.lmStudioModel);
+  const raw = await fetchWithRetry(
+    `${baseUrl}/v1/chat/completions`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    { maxRetries: 0, timeoutMs: 45000 }
+  );
+  return parseLmStudioResponse(raw, questionData.options, questionData.mode);
 }
 
 // ---------------------------------------------------------------------------
@@ -501,6 +661,12 @@ async function callSingleEngine(engineId, questionData, screenshotBase64, secret
         body: JSON.stringify(payload),
       });
       result = parseGeminiHydrogenResponse(raw, questionData.options, questionData.mode);
+    } else if (engineId === 'chromeNano') {
+      result = await callChromeNano(questionData);
+    } else if (engineId === 'ollamaLocal') {
+      result = await callOllamaLocal(questionData, screenshotBase64, settings);
+    } else if (engineId === 'lmStudio') {
+      result = await callLmStudio(questionData, screenshotBase64, settings);
     } else {
       throw new Error(`Motor desconocido: ${engineId}`);
     }
@@ -522,22 +688,118 @@ export async function runEnginesInParallel({
   screenshotBase64 = null,
   secrets = {},
   settings = {},
+  onEngineComplete = null,
 }) {
-  const settled = await Promise.allSettled(
-    (activeEngines || []).map((engineId) =>
-      callSingleEngine(engineId, questionData, screenshotBase64, secrets, settings)
-    )
+  const list = [...(activeEngines || [])];
+  const pending = new Set(list);
+  const completed = [];
+
+  await Promise.all(
+    list.map(async (engineId) => {
+      let res;
+      try {
+        res = await callSingleEngine(engineId, questionData, screenshotBase64, secrets, settings);
+      } catch (err) {
+        res = {
+          engineId,
+          ok: false,
+          error: err?.message || 'Fallo inesperado',
+          latencyMs: null,
+        };
+      }
+      pending.delete(engineId);
+      completed.push(res);
+      if (typeof onEngineComplete === 'function') {
+        try {
+          await onEngineComplete({
+            completed: [...completed],
+            pending: [...pending],
+          });
+        } catch {
+          // Non-fatal UI notification error
+        }
+      }
+    })
   );
 
-  return settled.map((item, idx) => {
-    if (item.status === 'fulfilled') return item.value;
-    return {
-      engineId: activeEngines[idx],
-      ok: false,
-      error: item.reason?.message || 'Fallo inesperado',
-      latencyMs: null,
-    };
-  });
+  return completed;
+}
+
+// ---------------------------------------------------------------------------
+// Preload / warm-up for enabled local models on startup or toggle
+// ---------------------------------------------------------------------------
+
+export async function warmupLocalModels(settings = {}) {
+  const tasks = [];
+
+  if (settings.engines?.chromeNano && globalThis.LanguageModel) {
+    tasks.push(
+      (async () => {
+        try {
+          const avail = await globalThis.LanguageModel.availability({
+            expectedInputs: [{ type: 'text' }],
+            expectedOutputs: [{ type: 'text' }],
+          });
+          if (avail !== 'unavailable') {
+            const session = await globalThis.LanguageModel.create({
+              expectedInputs: [{ type: 'text' }],
+              expectedOutputs: [{ type: 'text' }],
+            });
+            session.destroy?.();
+          }
+        } catch {
+          // Ignore warm-up failures when local model isn't ready
+        }
+      })()
+    );
+  }
+
+  if (settings.engines?.ollamaLocal) {
+    tasks.push(
+      (async () => {
+        try {
+          const baseUrl = String(settings.ollamaUrl || 'http://localhost:11434')
+            .trim()
+            .replace(/\/+$/, '');
+          await fetchWithRetry(
+            `${baseUrl}/api/generate`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                model: String(settings.ollamaModel || 'gemma3:4b').trim() || 'gemma3:4b',
+                keep_alive: '15m',
+              }),
+            },
+            { maxRetries: 0, timeoutMs: 15000 }
+          );
+        } catch {
+          // Ignore if Ollama is offline
+        }
+      })()
+    );
+  }
+
+  if (settings.engines?.lmStudio) {
+    tasks.push(
+      (async () => {
+        try {
+          const baseUrl = String(settings.lmStudioUrl || 'http://localhost:1234')
+            .trim()
+            .replace(/\/+$/, '');
+          await fetchWithRetry(
+            `${baseUrl}/v1/models`,
+            { method: 'GET' },
+            { maxRetries: 0, timeoutMs: 5000 }
+          );
+        } catch {
+          // Ignore if LM Studio server is offline
+        }
+      })()
+    );
+  }
+
+  await Promise.allSettled(tasks);
 }
 
 // ---------------------------------------------------------------------------
@@ -618,6 +880,10 @@ export async function testGeminiApiKey(
     return {
       ok: d1.ok || h4.ok,
       warning: d1.ok !== h4.ok,
+      engineResults: {
+        geminiDecision: { ok: d1.ok, error: d1.error || null },
+        geminiHydrogen: { ok: h4.ok, error: h4.error || null },
+      },
       message: `${d1Msg} · ${h4Msg}`,
     };
   }
@@ -649,6 +915,10 @@ export async function testGeminiApiKey(
       warning: !hasDecision1 || !hasReasoning,
       foundModels: { decision1: hasDecision1, reasoning: hasReasoning },
       totalModels: names.size,
+      engineResults: {
+        geminiDecision: { ok: true, warning: !hasDecision1, error: null },
+        geminiHydrogen: { ok: true, warning: !hasReasoning, error: null },
+      },
       message: parts.join(' · '),
     };
   } catch (err) {
@@ -732,14 +1002,208 @@ export async function testJevApiKey(apiKey, settings = {}, mode = 'key') {
       ok: true,
       warning: false,
       provider: cfg.provider,
+      engineResults: {
+        typesafeJev: { ok: true, error: null },
+      },
       message: `[${cfg.provider}] Prueba real OK (${Date.now() - t0}ms) · modelo ${cfg.model}`,
     };
   } catch (err) {
+    const errText = `[${cfg.provider}] ${err?.message || 'Error al verificar Jev'}`;
     return {
       ok: false,
       warning: false,
       provider: cfg.provider,
-      message: `[${cfg.provider}] ${err?.message || 'Error al verificar Jev'}`,
+      engineResults:
+        mode === 'live' || cfg.provider === 'typesafe'
+          ? { typesafeJev: { ok: false, error: errText } }
+          : undefined,
+      message: errText,
+    };
+  }
+}
+
+export async function testChromeNano(mode = 'key') {
+  const LM = globalThis.LanguageModel;
+  if (!LM) {
+    const msg = 'LanguageModel API no disponible en esta versión de Chrome.';
+    return {
+      ok: false,
+      warning: false,
+      message: msg,
+      engineResults: { chromeNano: { ok: false, error: msg } },
+    };
+  }
+
+  try {
+    const availability = await LM.availability({
+      expectedInputs: [{ type: 'text' }],
+      expectedOutputs: [{ type: 'text' }],
+    });
+
+    if (availability === 'unavailable') {
+      const msg = 'Gemini Nano no está disponible en este dispositivo.';
+      return {
+        ok: false,
+        warning: false,
+        message: msg,
+        engineResults: { chromeNano: { ok: false, error: msg } },
+      };
+    }
+
+    if (mode !== 'live') {
+      const warn = availability !== 'available';
+      return {
+        ok: true,
+        warning: warn,
+        message: `Chrome Nano: estado "${availability}"`,
+        engineResults: { chromeNano: { ok: true, warning: warn, error: null } },
+      };
+    }
+
+    const t0 = Date.now();
+    const session = await LM.create({
+      expectedInputs: [{ type: 'text' }],
+      expectedOutputs: [{ type: 'text' }],
+    });
+    try {
+      await session.prompt('Responde únicamente OK.');
+    } finally {
+      session.destroy?.();
+    }
+
+    return {
+      ok: true,
+      warning: false,
+      message: `Chrome Nano Prueba real OK (${Date.now() - t0}ms)`,
+      engineResults: { chromeNano: { ok: true, error: null } },
+    };
+  } catch (err) {
+    const msg = err?.message || 'Error al comprobar Chrome Nano';
+    return {
+      ok: false,
+      warning: false,
+      message: msg,
+      engineResults: mode === 'live' ? { chromeNano: { ok: false, error: msg } } : undefined,
+    };
+  }
+}
+
+export async function testOllamaLocal(settings = {}, mode = 'key') {
+  const baseUrl = String(settings.ollamaUrl || 'http://localhost:11434')
+    .trim()
+    .replace(/\/+$/, '');
+  const model = String(settings.ollamaModel || 'gemma3:4b').trim() || 'gemma3:4b';
+
+  try {
+    if (mode !== 'live') {
+      const data = await fetchWithRetry(
+        `${baseUrl}/api/tags`,
+        { method: 'GET' },
+        { maxRetries: 0, timeoutMs: 6000 }
+      );
+      const installed = (data?.models || []).map((m) => m.name);
+      const found = installed.some(
+        (name) => name === model || name.startsWith(`${model}:`)
+      );
+      return {
+        ok: true,
+        warning: !found,
+        message: found
+          ? `Ollama OK (${installed.length} modelos) · ${model} instalado`
+          : `Ollama conectado, pero "${model}" no está en /api/tags (${installed.length} instalados)`,
+        engineResults: { ollamaLocal: { ok: true, warning: !found, error: null } },
+      };
+    }
+
+    const t0 = Date.now();
+    await fetchWithRetry(
+      `${baseUrl}/api/chat`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          options: { num_predict: 8 },
+          messages: [{ role: 'user', content: 'Responde solo OK.' }],
+        }),
+      },
+      { maxRetries: 0, timeoutMs: 25000 }
+    );
+
+    return {
+      ok: true,
+      warning: false,
+      message: `Ollama Prueba real OK (${Date.now() - t0}ms) · ${model}`,
+      engineResults: { ollamaLocal: { ok: true, error: null } },
+    };
+  } catch (err) {
+    const raw = err?.message || 'No se pudo conectar con Ollama';
+    const msg = `Ollama (${baseUrl}): ${raw}. Si da 403/CORS, inicia Ollama con OLLAMA_ORIGINS=*`;
+    return {
+      ok: false,
+      warning: false,
+      message: msg,
+      engineResults: { ollamaLocal: { ok: false, error: msg } },
+    };
+  }
+}
+
+export async function testLmStudio(settings = {}, mode = 'key') {
+  const baseUrl = String(settings.lmStudioUrl || 'http://localhost:1234')
+    .trim()
+    .replace(/\/+$/, '');
+  const model = String(settings.lmStudioModel || '').trim() || 'local-model';
+
+  try {
+    if (mode !== 'live') {
+      const data = await fetchWithRetry(
+        `${baseUrl}/v1/models`,
+        { method: 'GET' },
+        { maxRetries: 0, timeoutMs: 6000 }
+      );
+      const list = (data?.data || []).map((m) => m.id);
+      return {
+        ok: true,
+        warning: list.length === 0,
+        message:
+          list.length > 0
+            ? `LM Studio OK · modelos cargados: ${list.slice(0, 3).join(', ')}`
+            : 'LM Studio conectado, pero no hay ningún modelo cargado.',
+        engineResults: { lmStudio: { ok: true, warning: list.length === 0, error: null } },
+      };
+    }
+
+    const t0 = Date.now();
+    await fetchWithRetry(
+      `${baseUrl}/v1/chat/completions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          max_tokens: 8,
+          temperature: 0,
+          messages: [{ role: 'user', content: 'Responde solo OK.' }],
+        }),
+      },
+      { maxRetries: 0, timeoutMs: 25000 }
+    );
+
+    return {
+      ok: true,
+      warning: false,
+      message: `LM Studio Prueba real OK (${Date.now() - t0}ms)`,
+      engineResults: { lmStudio: { ok: true, error: null } },
+    };
+  } catch (err) {
+    const raw = err?.message || 'No se pudo conectar con LM Studio';
+    const msg = `LM Studio (${baseUrl}): ${raw}. Activa el servidor local y CORS en LM Studio.`;
+    return {
+      ok: false,
+      warning: false,
+      message: msg,
+      engineResults: { lmStudio: { ok: false, error: msg } },
     };
   }
 }

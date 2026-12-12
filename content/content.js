@@ -1,12 +1,82 @@
 (() => {
   const ns = (globalThis.__ABDE__ = globalThis.__ABDE__ || {});
   const isTopFrame = window === window.top;
+  const MAX_ACTIVE_ENGINES = 3;
 
   const ENGINE_META = [
     { id: 'geminiDecision', shortLabel: 'D1', fullLabel: 'Gemini Decision 1', color: '#5b8def', keyField: 'hasGeminiKey' },
     { id: 'typesafeJev', shortLabel: 'Jev', fullLabel: 'Jev TypeSafe AI', color: '#9b72cf', keyField: 'hasTypesafeKey' },
     { id: 'geminiHydrogen', shortLabel: 'H4', fullLabel: 'Gemini 4 Hydrogen', color: '#3ba99c', keyField: 'hasGeminiKey' },
+    { id: 'chromeNano', shortLabel: 'Nano', fullLabel: 'Chrome Nano (Local)', color: '#7c9a6d', keyField: null },
+    { id: 'ollamaLocal', shortLabel: 'Oll', fullLabel: 'Ollama (Local)', color: '#c48a5a', keyField: null },
+    { id: 'lmStudio', shortLabel: 'LMS', fullLabel: 'LM Studio (Local)', color: '#8f87c8', keyField: null },
   ];
+
+  const I18N = {
+    es: {
+      analyzeF8: 'Analizar (F8)',
+      analyzing: 'Analizando...',
+      clear: 'Limpiar',
+      clearTitle: 'Limpiar resaltado (Esc)',
+      pickerTitle: 'Selector Visual: señalar pregunta y opciones',
+      includeShot: 'Incluir captura de pantalla',
+      noEngine: 'Pulsa el icono de ajustes arriba para configurar una API Key o activar un motor local gratuito.',
+      readyPrompt: 'Selecciona hasta {max} motores arriba y pulsa <b>Analizar (F8)</b>.',
+      failedTitle: 'No se pudo completar',
+      unknownErr: 'Error desconocido',
+      errorsTitle: 'Motores con error ({count})',
+      inProgress: 'En curso: {names}',
+      querying: 'Consultando motores: <b>{names}</b>...',
+      openSettings: 'Abrir Ajustes en panel lateral',
+      tabSettings: 'Ajustes',
+      minimize: 'Minimizar',
+      hide: 'Ocultar panel flotante',
+      openWidget: 'Abrir ABDEXamin4tor',
+      answerLabel: 'Respuesta',
+      switchLang: 'Cambiar idioma a English',
+      statusUnconfigured: 'Sin configurar / desactivado',
+      statusOk: 'Correcto',
+      statusWarning: 'Aviso',
+      statusError: 'Error (falló prueba real)',
+      maxLimitTip: 'Máximo {max} motores a la vez; desactiva uno primero',
+    },
+    en: {
+      analyzeF8: 'Analyze (F8)',
+      analyzing: 'Analyzing...',
+      clear: 'Clear',
+      clearTitle: 'Clear highlights (Esc)',
+      pickerTitle: 'Visual Picker: select question and options',
+      includeShot: 'Include screenshot',
+      noEngine: 'Click the settings icon above to add an API Key or enable a free local engine.',
+      readyPrompt: 'Select up to {max} engines above and click <b>Analyze (F8)</b>.',
+      failedTitle: 'Analysis failed',
+      unknownErr: 'Unknown error',
+      errorsTitle: 'Engines with errors ({count})',
+      inProgress: 'Running: {names}',
+      querying: 'Querying engines: <b>{names}</b>...',
+      openSettings: 'Open Settings in Side Panel',
+      tabSettings: 'Settings',
+      minimize: 'Minimize',
+      hide: 'Hide floating panel',
+      openWidget: 'Open ABDEXamin4tor',
+      answerLabel: 'Answer',
+      switchLang: 'Switch language to Español',
+      statusUnconfigured: 'Unconfigured / off',
+      statusOk: 'Healthy',
+      statusWarning: 'Warning',
+      statusError: 'Error (failed live test)',
+      maxLimitTip: 'Max {max} engines at once; disable one first',
+    },
+  };
+
+  function tr(key, vars = {}) {
+    const lang = publicState.settings?.language === 'en' ? 'en' : 'es';
+    let str = I18N[lang][key] ?? I18N.es[key] ?? key;
+    for (const [k, v] of Object.entries(vars)) {
+      str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v ?? ''));
+    }
+    return str;
+  }
 
   const ICON_PATHS = {
     zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
@@ -20,6 +90,7 @@
     minus: '<line x1="5" y1="12" x2="19" y2="12"/>',
     x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
     refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   };
 
   function svgIcon(name, size = 14) {
@@ -27,18 +98,33 @@
     return `<svg class="svg-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   }
 
+  function flagSvg(lang) {
+    if (lang === 'en') {
+      return `<svg class="svg-icon" width="16" height="11" viewBox="0 0 16 11" aria-hidden="true"><rect width="16" height="11" rx="1.5" fill="#1d3c78"/><path d="M0 0L16 11M16 0L0 11" stroke="#ffffff" stroke-width="2"/><path d="M0 0L16 11M16 0L0 11" stroke="#c94040" stroke-width="1"/><path d="M8 0V11M0 5.5H16" stroke="#ffffff" stroke-width="3"/><path d="M8 0V11M0 5.5H16" stroke="#c94040" stroke-width="1.8"/></svg>`;
+    }
+    return `<svg class="svg-icon" width="16" height="11" viewBox="0 0 16 11" aria-hidden="true"><rect width="16" height="11" rx="1.5" fill="#c0392b"/><rect y="2.8" width="16" height="5.4" fill="#e6b83a"/></svg>`;
+  }
+
   let publicState = {
     settings: {
+      language: 'es',
       uiMode: 'both',
       floatingVisible: true,
-      engines: { geminiDecision: true, typesafeJev: false, geminiHydrogen: false },
-      geminiReasoningModel: 'gemini-4-hydrogen',
+      engines: {
+        geminiDecision: true,
+        typesafeJev: false,
+        geminiHydrogen: false,
+        chromeNano: false,
+        ollamaLocal: false,
+        lmStudio: false,
+      },
       confidenceThreshold: 80,
       includeScreenshot: false,
       autoAnalyzeOnChange: false,
     },
     hasGeminiKey: false,
     hasTypesafeKey: false,
+    engineHealth: {},
     hostname: location.hostname,
     selectors: null,
     lastResult: null,
@@ -47,7 +133,6 @@
   let stopObserverFn = null;
   let tempHidden = false;
   let minimized = false;
-  let activeTab = 'analysis'; // 'analysis' | 'settings'
   let isAnalyzing = false;
 
   let hostEl = null;
@@ -82,6 +167,12 @@
       if (type === 'ABDE_ANALYSIS_RESULT') {
         isAnalyzing = false;
         publicState.lastResult = message.result;
+        if (
+          minimized &&
+          (!message.result?.ok || (message.result?.consensus?.errors || []).length > 0)
+        ) {
+          minimized = false;
+        }
         renderFloating();
         sendResponse({ ok: true });
         return;
@@ -91,6 +182,7 @@
         if (message.settings) publicState.settings = message.settings;
         if (typeof message.hasGeminiKey === 'boolean') publicState.hasGeminiKey = message.hasGeminiKey;
         if (typeof message.hasTypesafeKey === 'boolean') publicState.hasTypesafeKey = message.hasTypesafeKey;
+        if (message.engineHealth) publicState.engineHealth = message.engineHealth;
         if ('selectors' in message && (!message.hostname || message.hostname === location.hostname)) {
           publicState.selectors = message.selectors;
           setupObserver();
@@ -162,8 +254,9 @@
       cursor: pointer;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
     }
+    .pill.has-error { border-color: #d45b5b; color: #eab0b0; }
     .card {
-      width: 332px;
+      width: 336px;
       max-height: 78vh;
       display: flex;
       flex-direction: column;
@@ -177,7 +270,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 9px 11px;
+      padding: 8px 10px;
       background: #1c1c1f;
       border-bottom: 1px solid #2e2e33;
       cursor: move;
@@ -186,8 +279,8 @@
     .brand {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 13px;
+      gap: 7px;
+      font-size: 12.5px;
       font-weight: 700;
       letter-spacing: -0.01em;
     }
@@ -197,7 +290,7 @@
       border-radius: 50%;
       background: #3ca374;
     }
-    .hdr-actions { display: flex; align-items: center; gap: 3px; }
+    .hdr-actions { display: flex; align-items: center; gap: 2px; }
     .icon-btn {
       display: inline-flex;
       align-items: center;
@@ -210,29 +303,64 @@
       padding: 4px 5px;
     }
     .icon-btn:hover { background: #242429; color: #ececef; }
-    .tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      background: #1c1c1f;
+    .health-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 10px;
+      background: #18181b;
       border-bottom: 1px solid #2e2e33;
     }
-    .tab-btn {
-      background: transparent;
-      border: none;
-      color: #8e8e98;
-      font-size: 12px;
+    .health-list {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
       font-weight: 600;
-      padding: 8px;
-      cursor: pointer;
-      border-bottom: 2px solid transparent;
+      padding: 2px 5px;
+      border-radius: 3px;
+      background: #141416;
+      border: 1px solid #2e2e33;
+      color: #8e8e98;
     }
-    .tab-btn.active {
-      color: #ececef;
-      border-bottom-color: #ececef;
+    .health-pill.ok { color: #a7dfc3; border-color: rgba(60, 163, 116, 0.45); }
+    .health-pill.warn { color: #e8c486; border-color: rgba(201, 144, 56, 0.45); }
+    .health-pill.err { color: #eab0b0; border-color: rgba(212, 91, 91, 0.45); }
+    .h-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #71717a;
+    }
+    .health-pill.ok .h-dot { background: #3ca374; }
+    .health-pill.warn .h-dot { background: #c99038; }
+    .health-pill.err .h-dot { background: #d45b5b; }
+    .lang-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       background: #242429;
+      border: 1px solid #3f3f46;
+      color: #ececef;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
     }
+    .lang-btn:hover { background: #2c2c33; }
     .body {
-      padding: 11px;
+      padding: 10px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
@@ -240,7 +368,7 @@
     }
     .actions-row {
       display: flex;
-      gap: 7px;
+      gap: 6px;
     }
     .btn-primary {
       flex: 1;
@@ -268,7 +396,7 @@
       color: #ececef;
       border: 1px solid #3f3f46;
       border-radius: 4px;
-      padding: 7px 10px;
+      padding: 7px 9px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
@@ -286,6 +414,7 @@
     }
     .engine-chips {
       display: flex;
+      flex-wrap: wrap;
       gap: 4px;
     }
     .engine-chip {
@@ -303,6 +432,8 @@
     }
     .engine-chip.active { color: #ececef; }
     .engine-chip.missing { opacity: 0.5; }
+    .engine-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+    .engine-chip.blocked { text-decoration: line-through; }
     .engine-dot { width: 6px; height: 6px; border-radius: 50%; }
     .quota-count {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -357,6 +488,28 @@
       color: #f4caca;
     }
     .engine-error-item { word-break: break-word; }
+    .quick-answer-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 6px;
+      background: rgba(60, 163, 116, 0.16);
+      border: 1px solid rgba(60, 163, 116, 0.55);
+      color: #d6f5e3;
+    }
+    .quick-answer-box span {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .quick-answer-box strong {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 19px;
+      line-height: 1;
+      color: #ffffff;
+    }
     .opt-list { display: flex; flex-direction: column; gap: 7px; }
     .opt-card {
       background: #1c1c1f;
@@ -420,20 +573,6 @@
       border: 1px solid #2e2e33;
     }
     .diag-chip.err { border-color: rgba(212, 91, 91, 0.5); color: #eab0b0; }
-    .field-group { display: flex; flex-direction: column; gap: 5px; }
-    .field-label { font-size: 11px; font-weight: 600; color: #8e8e98; }
-    select, input[type="range"] {
-      width: 100%;
-      accent-color: #8e8e98;
-    }
-    select {
-      background: #1c1c1f;
-      color: #ececef;
-      border: 1px solid #2e2e33;
-      border-radius: 4px;
-      padding: 6px 8px;
-      font-size: 12px;
-    }
     .note {
       font-size: 11px;
       color: #8e8e98;
@@ -442,10 +581,6 @@
       border: 1px solid #2e2e33;
       padding: 7px 9px;
       border-radius: 4px;
-    }
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      color: #c8c8d0;
     }
   `;
 
@@ -536,9 +671,23 @@
     renderFloating();
   }
 
+  function hasGreenEngine() {
+    return ENGINE_META.some((m) => {
+      const hasKey = m.keyField ? Boolean(publicState[m.keyField]) : true;
+      const health = publicState.engineHealth?.[m.id];
+      const enabled = Boolean(publicState.settings?.engines?.[m.id]);
+      return hasKey && enabled && health?.ok !== false && !health?.warning;
+    });
+  }
+
   async function triggerAnalyze() {
+    if (!hasGreenEngine()) {
+      chrome.runtime.sendMessage({ type: 'ABDE_OPEN_SIDEPANEL_SETTINGS' }).catch(() => {});
+      return;
+    }
     if (isAnalyzing) return;
     isAnalyzing = true;
+    publicState.lastResult = null;
     renderFloating();
     try {
       const res = await chrome.runtime.sendMessage({
@@ -551,7 +700,7 @@
     } catch (err) {
       publicState.lastResult = {
         ok: false,
-        error: err?.message || 'Error al analizar la pestaña.',
+        error: err?.message || tr('unknownErr'),
       };
     } finally {
       isAnalyzing = false;
@@ -588,32 +737,84 @@
     return { cls: 'status-disagree', icon: svgIcon('xCircle', 14) };
   }
 
+  function renderHealthStrip() {
+    const lang = publicState.settings?.language === 'en' ? 'en' : 'es';
+    const pills = ENGINE_META.map((m) => {
+      const hasKey = m.keyField ? Boolean(publicState[m.keyField]) : true;
+      const health = publicState.engineHealth?.[m.id];
+      const enabled = Boolean(publicState.settings?.engines?.[m.id]);
+
+      let stateCls = '';
+      let stateTitle = tr('statusUnconfigured');
+
+      if (health?.ok === false) {
+        stateCls = 'err';
+        stateTitle = `${tr('statusError')}: ${health.error || ''}`;
+      } else if (health?.warning) {
+        stateCls = 'warn';
+        stateTitle = tr('statusWarning');
+      } else if (enabled && hasKey) {
+        stateCls = 'ok';
+        stateTitle = tr('statusOk');
+      } else if (m.keyField && !hasKey) {
+        stateCls = '';
+        stateTitle = tr('statusUnconfigured');
+      }
+
+      return `<span class="health-pill ${stateCls}" title="${escapeHtml(`${m.fullLabel} — ${stateTitle}`)}"><span class="h-dot"></span>${escapeHtml(m.shortLabel)}</span>`;
+    }).join('');
+
+    return `
+      <div class="health-bar">
+        <div class="health-list">${pills}</div>
+        <button type="button" class="lang-btn" id="abde-lang-btn" title="${escapeHtml(tr('switchLang'))}">
+          ${flagSvg(lang)}<span>${lang.toUpperCase()}</span>
+        </button>
+      </div>
+    `;
+  }
+
   function renderAnalysisBody() {
     const res = publicState.lastResult;
     const includeShot = Boolean(publicState.settings?.includeScreenshot);
-    const hasAnyKey = publicState.hasGeminiKey || publicState.hasTypesafeKey;
+    const hasAnyEngine =
+      publicState.hasGeminiKey ||
+      publicState.hasTypesafeKey ||
+      ['chromeNano', 'ollamaLocal', 'lmStudio'].some((id) => publicState.settings?.engines?.[id]);
+
+    const enabledCount = ENGINE_META.filter(
+      (m) => Boolean(publicState.settings?.engines?.[m.id]) && publicState.engineHealth?.[m.id]?.ok !== false
+    ).length;
 
     let readyCount = 0;
     const chipsHtml = ENGINE_META.map((m) => {
-      const hasKey = Boolean(publicState[m.keyField]);
-      const enabled = Boolean(publicState.settings?.engines?.[m.id]);
+      const hasKey = m.keyField ? Boolean(publicState[m.keyField]) : true;
+      const health = publicState.engineHealth?.[m.id];
+      const blocked = health?.ok === false;
+      const enabled = Boolean(publicState.settings?.engines?.[m.id]) && !blocked;
+      const atLimit = !enabled && enabledCount >= MAX_ACTIVE_ENGINES;
       const active = hasKey && enabled;
       if (active) readyCount++;
       const style = active ? `border-color:${m.color};background:${m.color}22;` : '';
-      return `<button type="button" class="engine-chip ${active ? 'active' : ''} ${hasKey ? '' : 'missing'}" data-toggle-engine="${m.id}" style="${style}" title="${escapeHtml(m.fullLabel)}">${`<span class="engine-dot" style="background:${active ? m.color : '#475569'}"></span>`}${escapeHtml(m.shortLabel)}</button>`;
+      const title = blocked
+        ? `${tr('statusError')}: ${health.error || 'error'}`
+        : atLimit
+          ? tr('maxLimitTip', { max: MAX_ACTIVE_ENGINES })
+          : m.fullLabel;
+      return `<button type="button" class="engine-chip ${active ? 'active' : ''} ${!hasKey || blocked ? 'missing' : ''} ${blocked ? 'blocked' : ''}" data-toggle-engine="${m.id}" ${blocked || atLimit ? 'disabled' : ''} style="${style}" title="${escapeHtml(title)}">${`<span class="engine-dot" style="background:${active ? m.color : '#475569'}"></span>`}${escapeHtml(m.shortLabel)}</button>`;
     }).join('');
 
     let resultHtml = '';
-    if (!hasAnyKey) {
-      resultHtml = `<div class="note">Configura tu API Key en el popup de la extensión o en el Side Panel para empezar a analizar.</div>`;
+    if (!hasAnyEngine) {
+      resultHtml = `<div class="note">${tr('noEngine')}</div>`;
     } else if (!res) {
-      resultHtml = `<div class="note">Selecciona los motores arriba y pulsa <b>Analizar (F8)</b> para evaluar la pregunta visible.</div>`;
+      resultHtml = `<div class="note">${tr('readyPrompt', { max: MAX_ACTIVE_ENGINES })}</div>`;
     } else if (!res.ok) {
       const errMsg =
         res.error ||
         res.consensus?.errors?.map((e) => `${e.label}: ${e.error}`).join(' | ') ||
-        'Error desconocido';
-      resultHtml = `<div class="status-banner status-disagree"><div class="status-title">${svgIcon('xCircle', 14)}<span>No se pudo completar</span></div><div>${escapeHtml(errMsg)}</div></div>`;
+        tr('unknownErr');
+      resultHtml = `<div class="status-banner status-disagree"><div class="status-title">${svgIcon('xCircle', 14)}<span>${escapeHtml(tr('failedTitle'))}</span></div><div>${escapeHtml(errMsg)}</div></div>`;
     } else {
       const c = res.consensus;
       const meta = statusMeta(c);
@@ -659,7 +860,7 @@
       const errorsHtml = (c.errors || []).length
         ? `
           <div class="engine-errors-box">
-            <div class="engine-errors-title">${svgIcon('alertTriangle', 13)}<span>Motores con error (${c.errors.length})</span></div>
+            <div class="engine-errors-title">${svgIcon('alertTriangle', 13)}<span>${escapeHtml(tr('errorsTitle', { count: c.errors.length }))}</span></div>
             ${(c.errors || [])
               .map(
                 (e) =>
@@ -670,89 +871,65 @@
         `
         : '';
 
-      resultHtml = `
-        <div class="status-banner ${meta.cls}">
-          <div class="status-title">${meta.icon}<span>${escapeHtml(c.badgeText)}</span></div>
-          <div>${escapeHtml(c.summaryText)}</div>
-        </div>
-        ${errorsHtml}
-        ${res.screenshotWarning ? `<div class="note">${escapeHtml(res.screenshotWarning)}</div>` : ''}
-        <div class="opt-list">${optionsHtml}</div>
-        ${reasoningHtml}
-        <div class="diag-row">${diagHtml}</div>
-      `;
+      const pendingNames = (res.pendingEngines || []).map(
+        (id) => ENGINE_META.find((m) => m.id === id)?.shortLabel || id
+      );
+      const pendingChip = pendingNames.length
+        ? `<span class="diag-chip">${svgIcon('refresh', 11)} ${escapeHtml(tr('inProgress', { names: pendingNames.join(', ') }))}</span>`
+        : '';
+
+      if (pendingNames.length > 0 && c.status === 'error') {
+        resultHtml = `<div class="note">${svgIcon('refresh', 13)} ${tr('querying', { names: escapeHtml(pendingNames.join(', ')) })}</div>`;
+      } else {
+        const quickNums = [];
+        (c.optionBreakdown || []).forEach((opt, idx) => {
+          if (opt?.isWinner) quickNums.push(String(idx + 1));
+        });
+        const quickAns = quickNums.join(', ');
+        const quickAnsHtml = quickAns
+          ? `<div class="quick-answer-box"><span>${escapeHtml(tr('answerLabel'))}</span><strong>${escapeHtml(quickAns)}</strong></div>`
+          : '';
+
+        resultHtml = `
+          <div class="status-banner ${meta.cls}">
+            <div class="status-title">${meta.icon}<span>${escapeHtml(c.badgeText)}</span></div>
+            <div>${escapeHtml(c.summaryText)}</div>
+          </div>
+          ${quickAnsHtml}
+          ${errorsHtml}
+          ${res.screenshotWarning ? `<div class="note">${escapeHtml(res.screenshotWarning)}</div>` : ''}
+          <div class="opt-list">${optionsHtml}</div>
+          ${reasoningHtml}
+          <div class="diag-row">${diagHtml}${pendingChip}</div>
+        `;
+      }
     }
+
+    const noGreenEngine = !hasGreenEngine();
 
     return `
       <div class="actions-row">
         <button class="btn-primary" id="abde-analyze-btn" ${isAnalyzing ? 'disabled' : ''}>
-          ${isAnalyzing ? `${svgIcon('refresh', 14)}<span>Analizando...</span>` : `${svgIcon('zap', 14)}<span>Analizar (F8)</span>`}
+          ${
+            isAnalyzing
+              ? `${svgIcon('refresh', 14)}<span>${escapeHtml(tr('analyzing'))}</span>`
+              : noGreenEngine
+                ? `${svgIcon('settings', 14)}<span>${escapeHtml(tr('tabSettings'))}</span>`
+                : `${svgIcon('zap', 14)}<span>${escapeHtml(tr('analyzeF8'))}</span>`
+          }
         </button>
-        <button class="btn-secondary" id="abde-clear-btn" title="Limpiar resaltado (Esc)">${svgIcon('trash', 13)}<span>Limpiar</span></button>
+        <button class="btn-secondary" id="abde-analysis-picker-btn" title="${escapeHtml(tr('pickerTitle'))}">${svgIcon('crosshair', 13)}</button>
+        <button class="btn-secondary" id="abde-clear-btn" title="${escapeHtml(tr('clearTitle'))}">${svgIcon('trash', 13)}<span>${escapeHtml(tr('clear'))}</span></button>
       </div>
       <div class="quota-strip">
         <div class="engine-chips">${chipsHtml}</div>
-        <span class="quota-count">${readyCount} ${readyCount === 1 ? 'pet.' : 'pet.'}/análisis</span>
+        <span class="quota-count">${readyCount}/${MAX_ACTIVE_ENGINES}</span>
       </div>
       <label class="toggle-row">
-        <span>Incluir captura de pantalla</span>
+        <span>${escapeHtml(tr('includeShot'))}</span>
         <input type="checkbox" id="abde-shot-toggle" ${includeShot ? 'checked' : ''} />
       </label>
       ${resultHtml}
-    `;
-  }
-
-  function renderSettingsBody() {
-    const s = publicState.settings;
-    const sel = publicState.selectors;
-    const modelId = s.geminiReasoningModel || 'gemini-4-hydrogen';
-    return `
-      <div class="field-group">
-        <span class="field-label">Modo de interfaz</span>
-        <select id="abde-ui-mode">
-          <option value="both" ${s.uiMode === 'both' ? 'selected' : ''}>Ambos (Flotante + Side Panel)</option>
-          <option value="floating" ${s.uiMode === 'floating' ? 'selected' : ''}>Solo panel flotante</option>
-          <option value="sidepanel" ${s.uiMode === 'sidepanel' ? 'selected' : ''}>Solo Side Panel</option>
-        </select>
-      </div>
-      <div class="field-group">
-        <span class="field-label">Motores activos</span>
-        <label class="toggle-row">
-          <span>Gemini Decision 1 ${publicState.hasGeminiKey ? '' : '(sin key)'}</span>
-          <input type="checkbox" data-engine="geminiDecision" ${s.engines?.geminiDecision ? 'checked' : ''} />
-        </label>
-        <label class="toggle-row">
-          <span>Jev TypeSafe AI ${publicState.hasTypesafeKey ? '' : '(sin key)'}</span>
-          <input type="checkbox" data-engine="typesafeJev" ${s.engines?.typesafeJev ? 'checked' : ''} />
-        </label>
-        <label class="toggle-row">
-          <span>Gemini 4 Hydrogen ${publicState.hasGeminiKey ? '' : '(sin key)'}</span>
-          <input type="checkbox" data-engine="geminiHydrogen" ${s.engines?.geminiHydrogen ? 'checked' : ''} />
-        </label>
-        <div class="note">Modelo razonamiento: <code>${escapeHtml(modelId)}</code> (editable en Side Panel → Ajustes).</div>
-      </div>
-      <div class="field-group">
-        <span class="field-label">Umbral de confianza: <b id="abde-thresh-val">${s.confidenceThreshold}%</b></span>
-        <input type="range" id="abde-thresh-range" min="50" max="99" value="${s.confidenceThreshold}" />
-      </div>
-      <label class="toggle-row">
-        <span>Re-analizar al cambiar pregunta (SPA)</span>
-        <input type="checkbox" id="abde-spa-toggle" ${s.autoAnalyzeOnChange ? 'checked' : ''} />
-      </label>
-      ${s.autoAnalyzeOnChange ? '<div class="note">Aviso de cuota: el re-análisis SPA lanza peticiones en cada cambio de pregunta.</div>' : ''}
-      <div class="field-group">
-        <span class="field-label">Selector visual (${escapeHtml(location.hostname)})</span>
-        <div class="actions-row">
-          <button class="btn-secondary" id="abde-picker-btn" style="flex:1;">${svgIcon('crosshair', 13)}<span>Selector Visual</span></button>
-          <button class="btn-secondary" id="abde-reset-sel-btn">Reset</button>
-        </div>
-        <div class="note">${
-          sel?.optionSelector
-            ? `Guardado: <code>${escapeHtml(sel.optionSelector)}</code>`
-            : 'Sin selectores manuales (usando detección automática).'
-        }</div>
-      </div>
-      <div class="note">Por seguridad, las API Keys se editan únicamente en el Popup o Side Panel de la extensión.</div>
     `;
   }
 
@@ -761,8 +938,13 @@
     const container = shadow.getElementById('abde-container');
     if (!container) return;
 
+    const hasErr = Boolean(
+      publicState.lastResult &&
+        (!publicState.lastResult.ok || (publicState.lastResult.consensus?.errors || []).length > 0)
+    );
+
     if (minimized) {
-      container.innerHTML = `<button class="pill" id="abde-restore-btn" title="Abrir ABDEXamin4tor">${svgIcon('bars', 20)}</button>`;
+      container.innerHTML = `<button class="pill ${hasErr ? 'has-error' : ''}" id="abde-restore-btn" title="${escapeHtml(tr('openWidget'))}">${svgIcon('bars', 18)}</button>`;
       shadow.getElementById('abde-restore-btn')?.addEventListener('click', () => {
         minimized = false;
         renderFloating();
@@ -778,16 +960,14 @@
             <span>ABDEXamin4tor</span>
           </div>
           <div class="hdr-actions">
-            <button class="icon-btn" id="abde-min-btn" title="Minimizar">${svgIcon('minus', 14)}</button>
-            <button class="icon-btn" id="abde-hide-btn" title="Ocultar panel flotante">${svgIcon('x', 14)}</button>
+            <button class="icon-btn" id="abde-open-settings-btn" title="${escapeHtml(tr('openSettings'))}">${svgIcon('settings', 14)}</button>
+            <button class="icon-btn" id="abde-min-btn" title="${escapeHtml(tr('minimize'))}">${svgIcon('minus', 14)}</button>
+            <button class="icon-btn" id="abde-hide-btn" title="${escapeHtml(tr('hide'))}">${svgIcon('x', 14)}</button>
           </div>
         </div>
-        <div class="tabs">
-          <button class="tab-btn ${activeTab === 'analysis' ? 'active' : ''}" data-tab="analysis">Análisis</button>
-          <button class="tab-btn ${activeTab === 'settings' ? 'active' : ''}" data-tab="settings">Ajustes</button>
-        </div>
+        ${renderHealthStrip()}
         <div class="body">
-          ${activeTab === 'analysis' ? renderAnalysisBody() : renderSettingsBody()}
+          ${renderAnalysisBody()}
         </div>
       </div>
     `;
@@ -796,6 +976,9 @@
   }
 
   function bindFloatingEvents() {
+    shadow.getElementById('abde-open-settings-btn')?.addEventListener('click', () => {
+      chrome.runtime.sendMessage({ type: 'ABDE_OPEN_SIDEPANEL_SETTINGS' }).catch(() => {});
+    });
     shadow.getElementById('abde-min-btn')?.addEventListener('click', () => {
       minimized = true;
       renderFloating();
@@ -803,56 +986,26 @@
     shadow.getElementById('abde-hide-btn')?.addEventListener('click', () => {
       savePartialSettings({ floatingVisible: false });
     });
-    shadow.querySelectorAll('.tab-btn').forEach((btn) => {
+    shadow.getElementById('abde-lang-btn')?.addEventListener('click', () => {
+      const nextLang = publicState.settings?.language === 'en' ? 'es' : 'en';
+      savePartialSettings({ language: nextLang });
+    });
+    shadow.getElementById('abde-analyze-btn')?.addEventListener('click', triggerAnalyze);
+    shadow.getElementById('abde-analysis-picker-btn')?.addEventListener('click', () => {
+      chrome.runtime.sendMessage({ type: 'ABDE_START_PICKER' }).catch(() => {});
+    });
+    shadow.getElementById('abde-clear-btn')?.addEventListener('click', triggerClear);
+    shadow.querySelectorAll('[data-toggle-engine]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        activeTab = btn.dataset.tab;
-        renderFloating();
+        const id = btn.dataset.toggleEngine;
+        savePartialSettings({
+          engines: { [id]: !publicState.settings?.engines?.[id] },
+        });
       });
     });
-
-    if (activeTab === 'analysis') {
-      shadow.getElementById('abde-analyze-btn')?.addEventListener('click', triggerAnalyze);
-      shadow.getElementById('abde-clear-btn')?.addEventListener('click', triggerClear);
-      shadow.querySelectorAll('[data-toggle-engine]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const id = btn.dataset.toggleEngine;
-          savePartialSettings({
-            engines: { [id]: !publicState.settings?.engines?.[id] },
-          });
-        });
-      });
-      shadow.getElementById('abde-shot-toggle')?.addEventListener('change', (e) => {
-        savePartialSettings({ includeScreenshot: e.target.checked });
-      });
-    } else {
-      shadow.getElementById('abde-ui-mode')?.addEventListener('change', (e) => {
-        savePartialSettings({ uiMode: e.target.value });
-      });
-      shadow.querySelectorAll('input[data-engine]').forEach((chk) => {
-        chk.addEventListener('change', (e) => {
-          savePartialSettings({ engines: { [chk.dataset.engine]: e.target.checked } });
-        });
-      });
-      const range = shadow.getElementById('abde-thresh-range');
-      range?.addEventListener('input', (e) => {
-        const valEl = shadow.getElementById('abde-thresh-val');
-        if (valEl) valEl.textContent = `${e.target.value}%`;
-      });
-      range?.addEventListener('change', (e) => {
-        savePartialSettings({ confidenceThreshold: Number(e.target.value) });
-      });
-      shadow.getElementById('abde-spa-toggle')?.addEventListener('change', (e) => {
-        savePartialSettings({ autoAnalyzeOnChange: e.target.checked });
-      });
-      shadow.getElementById('abde-picker-btn')?.addEventListener('click', () => {
-        chrome.runtime.sendMessage({ type: 'ABDE_START_PICKER' }).catch(() => {});
-      });
-      shadow.getElementById('abde-reset-sel-btn')?.addEventListener('click', () => {
-        chrome.runtime
-          .sendMessage({ type: 'ABDE_RESET_SELECTORS', hostname: location.hostname })
-          .catch(() => {});
-      });
-    }
+    shadow.getElementById('abde-shot-toggle')?.addEventListener('change', (e) => {
+      savePartialSettings({ includeScreenshot: e.target.checked });
+    });
   }
 
   // -------------------------------------------------------------------------

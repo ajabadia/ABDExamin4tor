@@ -2,6 +2,8 @@ export const SETTINGS_KEY = 'abde_settings';
 export const SECRETS_KEY = 'abde_secrets';
 export const SELECTORS_KEY = 'abde_selectors';
 export const TAB_RESULTS_KEY = 'abde_tab_results';
+export const ENGINE_HEALTH_KEY = 'abde_engine_health';
+export const SIDEPANEL_TAB_KEY = 'abde_sidepanel_tab';
 
 export const ENGINES = {
   geminiDecision: {
@@ -25,9 +27,49 @@ export const ENGINES = {
     color: '#3ba99c',
     requiresKey: 'geminiApiKey',
   },
+  chromeNano: {
+    id: 'chromeNano',
+    label: 'Chrome Nano (Local)',
+    shortLabel: 'Nano',
+    color: '#7c9a6d',
+    requiresKey: null,
+    isLocal: true,
+  },
+  ollamaLocal: {
+    id: 'ollamaLocal',
+    label: 'Ollama (Local)',
+    shortLabel: 'Ollama',
+    color: '#c48a5a',
+    requiresKey: null,
+    isLocal: true,
+  },
+  lmStudio: {
+    id: 'lmStudio',
+    label: 'LM Studio (Local)',
+    shortLabel: 'LM Studio',
+    color: '#8f87c8',
+    requiresKey: null,
+    isLocal: true,
+  },
 };
 
-export const ENGINE_ORDER = ['geminiDecision', 'typesafeJev', 'geminiHydrogen'];
+export const MAX_ACTIVE_ENGINES = 3;
+
+export const ENGINE_ORDER = [
+  'geminiDecision',
+  'typesafeJev',
+  'geminiHydrogen',
+  'chromeNano',
+  'ollamaLocal',
+  'lmStudio',
+];
+
+export const OLLAMA_SUGGESTED_MODELS = [
+  'gemma3:4b',
+  'qwen2.5:7b',
+  'llama3.2:latest',
+  'mistral:latest',
+];
 
 export const GEMINI_REASONING_MODELS = [
   'gemini-4-hydrogen',
@@ -62,14 +104,22 @@ export const JEV_PROVIDERS = {
 };
 
 export const DEFAULT_SETTINGS = {
+  language: 'es',
   uiMode: 'both', // 'floating' | 'sidepanel' | 'both'
   floatingVisible: true,
   engines: {
     geminiDecision: true,
     typesafeJev: false,
     geminiHydrogen: false,
+    chromeNano: false,
+    ollamaLocal: false,
+    lmStudio: false,
   },
   geminiReasoningModel: 'gemini-4-hydrogen',
+  ollamaUrl: 'http://localhost:11434',
+  ollamaModel: 'gemma3:4b',
+  lmStudioUrl: 'http://localhost:1234',
+  lmStudioModel: '',
   jevProvider: 'auto',
   jevModel: '',
   confidenceThreshold: 80,
@@ -96,6 +146,8 @@ export const MSG = {
   APPLY_HIGHLIGHTS: 'ABDE_APPLY_HIGHLIGHTS',
   CLEAR_FRAME_HIGHLIGHTS: 'ABDE_CLEAR_FRAME_HIGHLIGHTS',
   SPA_QUESTION_CHANGED: 'ABDE_SPA_QUESTION_CHANGED',
+  OPEN_SIDEPANEL_SETTINGS: 'ABDE_OPEN_SIDEPANEL_SETTINGS',
+  SWITCH_SIDEPANEL_TAB: 'ABDE_SWITCH_SIDEPANEL_TAB',
 };
 
 export const STATUS_COLORS = {
