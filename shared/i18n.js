@@ -107,6 +107,11 @@ export const TRANSLATIONS = {
     shotZoneAuto: 'Captura de la pestaña usada',
     shotClearBtn: 'Quitar',
     pickDirNoPromptHint: 'Consejo: elige una carpeta en Ajustes -> Guardado en disco para guardar automáticamente sin que Chrome pregunte cada vez.',
+    detectModelsTip: 'Detectar modelos instalados',
+    serverOnline: 'Servidor activo ({count} modelos)',
+    serverOnlineEmpty: 'Servidor activo (0 modelos cargados)',
+    serverOfflineLmStudio: 'Servidor apagado — arranca el Local Server en LM Studio o ejecuta: lms server start',
+    serverOfflineOllama: 'Servidor apagado — inicia Ollama en {url}',
   },
   en: {
     activeTab: 'Active tab',
@@ -216,6 +221,11 @@ export const TRANSLATIONS = {
     shotZoneAuto: 'Captured tab screenshot',
     shotClearBtn: 'Clear',
     pickDirNoPromptHint: 'Tip: pick a folder in Settings -> Save to disk to save automatically without Chrome Save-As prompts.',
+    detectModelsTip: 'Detect installed models',
+    serverOnline: 'Server online ({count} models)',
+    serverOnlineEmpty: 'Server online (0 models loaded)',
+    serverOfflineLmStudio: 'Server offline — start LM Studio Local Server or run: lms server start',
+    serverOfflineOllama: 'Server offline — start Ollama at {url}',
   },
 };
 

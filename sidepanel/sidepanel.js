@@ -28,6 +28,9 @@ let fullState = null;
 let isAnalyzing = false;
 let lastSavedKey = '';
 let pastedShot = null;
+const manuallyToggledSections = new Set();
+let settingsAutoApplied = false;
+let localModelsAutoChecked = false;
 
 function getLang(state = fullState) {
   return normalizeLang(state?.settings?.language);
@@ -78,6 +81,20 @@ function applyTranslations(lang) {
     btn.title = t(lang, showing ? 'hide' : 'show');
   });
 
+  document.querySelectorAll('.card-chevron').forEach((el) => {
+    el.innerHTML = svgIcon('chevronDown', 14);
+  });
+
+  for (const detectId of ['sp-detect-ollama-btn', 'sp-detect-lmstudio-btn']) {
+    const btn = document.getElementById(detectId);
+    if (btn) {
+      if (!btn.disabled) {
+        btn.innerHTML = svgIcon('refresh', 13);
+      }
+      btn.title = t(lang, 'detectModelsTip');
+    }
+  }
+
   for (const id of [
     'sp-test-gemini-btn',
     'sp-test-jev-btn',
@@ -89,6 +106,43 @@ function applyTranslations(lang) {
     if (btn && !btn.disabled) {
       btn.textContent = t(lang, 'testBtn');
     }
+  }
+}
+
+function populateModelSelect(
+  selectEl,
+  models,
+  currentValue,
+  { allowEmpty = false, emptyLabel = '', preserveMissing = true } = {}
+) {
+  if (!selectEl) return;
+  const list = [...new Set((models || []).filter(Boolean))];
+  if (preserveMissing && currentValue && !list.includes(currentValue)) {
+    list.unshift(currentValue);
+  }
+
+  selectEl.innerHTML = '';
+  if (allowEmpty) {
+    const emptyOpt = document.createElement('option');
+    emptyOpt.value = '';
+    emptyOpt.textContent = emptyLabel;
+    selectEl.appendChild(emptyOpt);
+  }
+  for (const modelId of list) {
+    const opt = document.createElement('option');
+    opt.value = modelId;
+    opt.textContent = modelId;
+    selectEl.appendChild(opt);
+  }
+
+  if (currentValue && list.includes(currentValue)) {
+    selectEl.value = currentValue;
+  } else if (allowEmpty && !currentValue && list.length === 0) {
+    selectEl.value = '';
+  } else if (list.length > 0) {
+    selectEl.value = list[0];
+  } else if (allowEmpty) {
+    selectEl.value = '';
   }
 }
 
@@ -104,13 +158,18 @@ function renderStaticIcons() {
     }
   }
 
-  const ollamaDl = document.getElementById('sp-ollama-models');
-  if (ollamaDl && ollamaDl.children.length === 0) {
-    for (const modelId of OLLAMA_SUGGESTED_MODELS) {
-      const opt = document.createElement('option');
-      opt.value = modelId;
-      ollamaDl.appendChild(opt);
-    }
+  const ollamaSel = document.getElementById('sp-ollama-model');
+  if (ollamaSel && ollamaSel.options.length === 0) {
+    populateModelSelect(ollamaSel, OLLAMA_SUGGESTED_MODELS, OLLAMA_SUGGESTED_MODELS[0]);
+  }
+
+  const lmsSel = document.getElementById('sp-lmstudio-model');
+  if (lmsSel && lmsSel.options.length === 0) {
+    const lang = getLang();
+    populateModelSelect(lmsSel, [], '', {
+      allowEmpty: true,
+      emptyLabel: lang === 'en' ? '(Loaded model)' : '(Modelo cargado)',
+    });
   }
 
   const jevSel = document.getElementById('sp-jev-provider');
@@ -392,9 +451,28 @@ function renderSettings(state) {
   document.getElementById('sp-typesafe-url').value = s.typesafeEndpoint || '';
   document.getElementById('sp-reasoning-model').value = s.geminiReasoningModel || 'gemini-4-hydrogen';
   document.getElementById('sp-ollama-url').value = s.ollamaUrl || 'http://localhost:11434';
-  document.getElementById('sp-ollama-model').value = s.ollamaModel || 'gemma3:4b';
+  const ollamaSel = document.getElementById('sp-ollama-model');
+  const ollamaVal = s.ollamaModel || 'gemma3:4b';
+  if (ollamaSel && ![...ollamaSel.options].some((o) => o.value === ollamaVal)) {
+    const existing = [...ollamaSel.options].map((o) => o.value).filter(Boolean);
+    populateModelSelect(ollamaSel, existing, ollamaVal, { preserveMissing: true });
+  } else if (ollamaSel) {
+    ollamaSel.value = ollamaVal;
+  }
+
   document.getElementById('sp-lmstudio-url').value = s.lmStudioUrl || 'http://localhost:1234';
-  document.getElementById('sp-lmstudio-model').value = s.lmStudioModel || '';
+  const lmsSel = document.getElementById('sp-lmstudio-model');
+  const lmsVal = s.lmStudioModel || '';
+  if (lmsSel && ![...lmsSel.options].some((o) => o.value === lmsVal)) {
+    const existing = [...lmsSel.options].map((o) => o.value).filter(Boolean);
+    populateModelSelect(lmsSel, existing, lmsVal, {
+      allowEmpty: true,
+      emptyLabel: lang === 'en' ? '(Loaded model)' : '(Modelo cargado)',
+      preserveMissing: true,
+    });
+  } else if (lmsSel) {
+    lmsSel.value = lmsVal;
+  }
 
   const jevProvider = s.jevProvider || 'auto';
   const showDirectUrl = jevProvider === 'auto' || jevProvider === 'typesafe';
@@ -489,6 +567,30 @@ function renderShotZone() {
   }
 }
 
+function applySettingsCollapseState(state) {
+  if (!state) return;
+  const s = state.settings || {};
+  const anyLocalEnabled = ['chromeNano', 'ollamaLocal', 'lmStudio'].some((id) => Boolean(s.engines?.[id]));
+  const localBroken = ['chromeNano', 'ollamaLocal', 'lmStudio'].some(
+    (id) => Boolean(s.engines?.[id]) && state.engineHealth?.[id]?.ok === false
+  );
+
+  const pendingMap = {
+    'api-keys': !state.hasGeminiKey && !state.hasTypesafeKey && !anyLocalEnabled,
+    'local-engines': localBroken,
+    'analysis-engines': !hasGreenEngine(state),
+    'ui-behavior': false,
+    'disk-save': Boolean(s.saveToDisk) && !s.saveDirName,
+    'visual-picker': false,
+  };
+
+  document.querySelectorAll('#tab-settings details.collapsible-card').forEach((detailsEl) => {
+    const sec = detailsEl.dataset.section;
+    if (!sec || manuallyToggledSections.has(sec)) return;
+    detailsEl.open = Boolean(pendingMap[sec]);
+  });
+}
+
 function renderAll() {
   if (!fullState) return;
   applyTranslations(getLang());
@@ -497,6 +599,10 @@ function renderAll() {
   renderMetaStrip(fullState);
   renderResults(fullState);
   renderSettings(fullState);
+  if (!settingsAutoApplied) {
+    applySettingsCollapseState(fullState);
+    settingsAutoApplied = true;
+  }
   renderShotZone();
 }
 
@@ -531,6 +637,9 @@ function switchTab(name) {
   });
   document.getElementById('tab-analysis').classList.toggle('hidden', name !== 'analysis');
   document.getElementById('tab-settings').classList.toggle('hidden', name !== 'settings');
+  if (name === 'settings' && fullState) {
+    applySettingsCollapseState(fullState);
+  }
 }
 
 async function maybeSaveResultToDisk(result) {
@@ -648,6 +757,30 @@ async function init() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
+
+  document.querySelectorAll('#tab-settings details.collapsible-card .card-summary').forEach((summary) => {
+    summary.addEventListener('click', () => {
+      const details = summary.closest('details.collapsible-card');
+      const sec = details?.dataset.section;
+      if (sec) manuallyToggledSections.add(sec);
+    });
+  });
+
+  const localDetails = document.querySelector('#tab-settings details[data-section="local-engines"]');
+  if (localDetails) {
+    localDetails.addEventListener('toggle', () => {
+      if (localDetails.open && !localModelsAutoChecked) {
+        localModelsAutoChecked = true;
+        detectLocalModels('ollama', { silentIfOffline: false });
+        detectLocalModels('lmStudio', { silentIfOffline: false });
+      }
+    });
+    if (localDetails.open && !localModelsAutoChecked) {
+      localModelsAutoChecked = true;
+      detectLocalModels('ollama', { silentIfOffline: false });
+      detectLocalModels('lmStudio', { silentIfOffline: false });
+    }
+  }
 
   document.getElementById('sp-shot-toggle').addEventListener('change', (e) => {
     saveSettingsPatch({ includeScreenshot: e.target.checked });
@@ -799,6 +932,87 @@ async function init() {
 
   document.getElementById('sp-test-nano-btn').addEventListener('click', () => {
     runKeyTest('chromeNano', 'sp-test-nano-btn', 'sp-nano-test-status', () => ({}));
+  });
+
+  async function detectLocalModels(provider, { silentIfOffline = false } = {}) {
+    const lang = getLang();
+    const isOllama = provider === 'ollama';
+    const btn = document.getElementById(isOllama ? 'sp-detect-ollama-btn' : 'sp-detect-lmstudio-btn');
+    const statusEl = document.getElementById(
+      isOllama ? 'sp-ollama-test-status' : 'sp-lmstudio-test-status'
+    );
+    const selectEl = document.getElementById(isOllama ? 'sp-ollama-model' : 'sp-lmstudio-model');
+    const url = document.getElementById(isOllama ? 'sp-ollama-url' : 'sp-lmstudio-url').value.trim();
+
+    if (btn) btn.disabled = true;
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: MSG.LIST_LOCAL_MODELS,
+        provider,
+        settingsOverride: isOllama
+          ? { ollamaUrl: url || 'http://localhost:11434' }
+          : { lmStudioUrl: url || 'http://localhost:1234' },
+      });
+
+      if (res?.ok && res.running) {
+        const models = res.models || [];
+        const prevValue = selectEl?.value || '';
+        if (selectEl) {
+          populateModelSelect(selectEl, models, prevValue, {
+            allowEmpty: !isOllama,
+            emptyLabel: lang === 'en' ? '(Loaded model)' : '(Modelo cargado)',
+            preserveMissing: models.length === 0,
+          });
+          if (models.length > 0 && !models.includes(prevValue)) {
+            selectEl.value = models[0];
+            if (isOllama) {
+              await saveSettingsPatch({ ollamaModel: models[0] });
+            } else {
+              await saveSettingsPatch({ lmStudioModel: models[0] });
+            }
+          }
+        }
+        if (statusEl) {
+          const emptyWarn = models.length === 0;
+          statusEl.className = `key-test-status ${emptyWarn ? 'warn' : 'ok'}`;
+          statusEl.classList.remove('hidden');
+          const msg = emptyWarn
+            ? t(lang, 'serverOnlineEmpty')
+            : t(lang, 'serverOnline', { count: models.length });
+          statusEl.innerHTML = `${svgIcon(emptyWarn ? 'alertTriangle' : 'checkCircle', 13)}<span>${escapeHtml(msg)}</span>`;
+        }
+      } else if (!silentIfOffline && statusEl) {
+        statusEl.className = 'key-test-status err';
+        statusEl.classList.remove('hidden');
+        const msg = isOllama
+          ? t(lang, 'serverOfflineOllama', { url: url || 'http://localhost:11434' })
+          : t(lang, 'serverOfflineLmStudio');
+        statusEl.innerHTML = `${svgIcon('xCircle', 13)}<span>${escapeHtml(msg)}</span>`;
+      }
+    } catch {
+      // Ignore transient message error
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = svgIcon('refresh', 13);
+      }
+    }
+  }
+
+  document.getElementById('sp-ollama-model').addEventListener('change', (e) => {
+    saveSettingsPatch({ ollamaModel: e.target.value });
+  });
+
+  document.getElementById('sp-lmstudio-model').addEventListener('change', (e) => {
+    saveSettingsPatch({ lmStudioModel: e.target.value });
+  });
+
+  document.getElementById('sp-detect-ollama-btn').addEventListener('click', () => {
+    detectLocalModels('ollama');
+  });
+
+  document.getElementById('sp-detect-lmstudio-btn').addEventListener('click', () => {
+    detectLocalModels('lmStudio');
   });
 
   document.getElementById('sp-test-ollama-btn').addEventListener('click', () => {

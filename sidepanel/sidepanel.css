@@ -552,6 +552,48 @@ html, body {
   letter-spacing: 0.4px;
 }
 
+details.collapsible-card {
+  display: block;
+}
+
+.card-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.card-summary::-webkit-details-marker {
+  display: none;
+}
+
+.card-summary:hover .card-title,
+.card-summary:hover .card-chevron {
+  color: var(--text);
+}
+
+.card-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  transition: transform 0.16s ease;
+}
+
+details.collapsible-card[open] .card-chevron {
+  transform: rotate(180deg);
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 9px;
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -582,6 +624,12 @@ html, body {
 .secret-row {
   display: flex;
   gap: 5px;
+}
+
+.secret-row input,
+.secret-row select {
+  flex: 1;
+  min-width: 0;
 }
 
 .mini-btn {

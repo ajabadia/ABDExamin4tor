@@ -1207,3 +1207,52 @@ export async function testLmStudio(settings = {}, mode = 'key') {
     };
   }
 }
+
+export async function listLocalModels(provider, settings = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+
+  try {
+    if (provider === 'ollama') {
+      const baseUrl = String(settings.ollamaUrl || 'http://localhost:11434')
+        .trim()
+        .replace(/\/+$/, '');
+      const resp = await fetch(`${baseUrl}/api/tags`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        return { ok: false, running: false, models: [], error: `HTTP ${resp.status}` };
+      }
+      const data = await resp.json();
+      const models = (data?.models || []).map((m) => m.name).filter(Boolean);
+      return { ok: true, running: true, models };
+    }
+
+    if (provider === 'lmStudio') {
+      const baseUrl = String(settings.lmStudioUrl || 'http://localhost:1234')
+        .trim()
+        .replace(/\/+$/, '');
+      const resp = await fetch(`${baseUrl}/v1/models`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        return { ok: false, running: false, models: [], error: `HTTP ${resp.status}` };
+      }
+      const data = await resp.json();
+      const models = (data?.data || []).map((m) => m.id).filter(Boolean);
+      return { ok: true, running: true, models };
+    }
+
+    return { ok: false, running: false, models: [], error: 'Proveedor desconocido' };
+  } catch (err) {
+    const msg =
+      err?.name === 'AbortError'
+        ? 'Tiempo de espera agotado'
+        : err?.message || 'Servidor no accesible';
+    return { ok: false, running: false, models: [], error: msg };
+  } finally {
+    clearTimeout(timer);
+  }
+}

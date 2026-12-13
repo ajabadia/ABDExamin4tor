@@ -13,6 +13,7 @@ import {
 } from '../shared/constants.js';
 import { computeConsensus } from '../shared/consensus.js';
 import {
+  listLocalModels,
   runEnginesInParallel,
   testChromeNano,
   testGeminiApiKey,
@@ -590,6 +591,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           hasTypesafeKey: Boolean(nextSecrets.typesafeApiKey),
           engineHealth: nextHealth,
         });
+        return;
+      }
+
+      if (type === MSG.LIST_LOCAL_MODELS) {
+        if (sender.id !== chrome.runtime.id || sender.tab) {
+          sendResponse({ ok: false, running: false, models: [], error: 'Acceso denegado.' });
+          return;
+        }
+        const currentSettings = await getSettings();
+        const mergedSettings = mergeSettings({
+          ...currentSettings,
+          ...(message.settingsOverride || {}),
+        });
+        const res = await listLocalModels(message.provider, mergedSettings);
+        sendResponse(res);
         return;
       }
 
