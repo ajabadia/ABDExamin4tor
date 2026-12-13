@@ -95,9 +95,10 @@
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   };
 
-  function svgIcon(name, size = 14) {
+  function svgIcon(name, size = 14, extraClass = '') {
     const inner = ICON_PATHS[name] || ICON_PATHS.bars;
-    return `<svg class="svg-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+    const cls = extraClass ? `svg-icon ${extraClass}` : 'svg-icon';
+    return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   }
 
   function flagSvg(lang) {
@@ -244,6 +245,11 @@
     * { box-sizing: border-box; }
     .hidden { display: none !important; }
     .svg-icon { flex-shrink: 0; vertical-align: middle; }
+    @keyframes abde-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .abde-spin { animation: abde-spin 0.9s linear infinite; }
     .pill {
       width: 40px;
       height: 40px;
@@ -878,11 +884,11 @@
         (id) => ENGINE_META.find((m) => m.id === id)?.shortLabel || id
       );
       const pendingChip = pendingNames.length
-        ? `<span class="diag-chip">${svgIcon('refresh', 11)} ${escapeHtml(tr('inProgress', { names: pendingNames.join(', ') }))}</span>`
+        ? `<span class="diag-chip">${svgIcon('refresh', 11, 'abde-spin')} ${escapeHtml(tr('inProgress', { names: pendingNames.join(', ') }))}</span>`
         : '';
 
       if (pendingNames.length > 0 && c.status === 'error') {
-        resultHtml = `<div class="note">${svgIcon('refresh', 13)} ${tr('querying', { names: escapeHtml(pendingNames.join(', ')) })}</div>`;
+        resultHtml = `<div class="note">${svgIcon('refresh', 13, 'abde-spin')} ${tr('querying', { names: escapeHtml(pendingNames.join(', ')) })}</div>`;
       } else {
         const quickNums = [];
         (c.optionBreakdown || []).forEach((opt, idx) => {
@@ -916,7 +922,7 @@
         <button class="btn-primary" id="abde-analyze-btn" ${isAnalyzing ? 'disabled' : ''}>
           ${
             isAnalyzing
-              ? `${svgIcon('refresh', 14)}<span>${escapeHtml(tr('analyzing'))}</span>`
+              ? `${svgIcon('refresh', 14, 'abde-spin')}<span>${escapeHtml(tr('analyzing'))}</span>`
               : noGreenEngine
                 ? `${svgIcon('settings', 14)}<span>${escapeHtml(tr('tabSettings'))}</span>`
                 : `${svgIcon('zap', 14)}<span>${escapeHtml(tr('analyzeF8'))}</span>`

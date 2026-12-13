@@ -529,21 +529,49 @@ export function parseOllamaResponse(raw, options, mode) {
   return parseStructuredModelJson(rawText, options, mode, 'ollamaLocal');
 }
 
+async function postLocalChatWithVisionFallback(url, buildPayload, screenshotBase64, parseFn) {
+  const send = (img) =>
+    fetchWithRetry(
+      url,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildPayload(img)),
+      },
+      { maxRetries: 0, timeoutMs: 120000 }
+    );
+
+  try {
+    return parseFn(await send(screenshotBase64));
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (screenshotBase64 && /image|vision|multimodal/i.test(msg)) {
+      return parseFn(await send(null));
+    }
+    throw err;
+  }
+}
+
 async function callOllamaLocal(questionData, screenshotBase64, settings) {
   const baseUrl = String(settings.ollamaUrl || 'http://localhost:11434')
     .trim()
     .replace(/\/+$/, '');
-  const payload = buildOllamaPayload(questionData, screenshotBase64, settings.ollamaModel);
-  const raw = await fetchWithRetry(
-    `${baseUrl}/api/chat`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    },
-    { maxRetries: 0, timeoutMs: 45000 }
-  );
-  return parseOllamaResponse(raw, questionData.options, questionData.mode);
+  try {
+    return await postLocalChatWithVisionFallback(
+      `${baseUrl}/api/chat`,
+      (img) => buildOllamaPayload(questionData, img, settings.ollamaModel),
+      screenshotBase64,
+      (raw) => parseOllamaResponse(raw, questionData.options, questionData.mode)
+    );
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (/\b403\b/.test(msg)) {
+      throw new Error(
+        'Acceso denegado (403 CORS). Ejecuta en PowerShell: setx OLLAMA_ORIGINS "*" y reinicia Ollama.'
+      );
+    }
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -592,17 +620,12 @@ async function callLmStudio(questionData, screenshotBase64, settings) {
   const baseUrl = String(settings.lmStudioUrl || 'http://localhost:1234')
     .trim()
     .replace(/\/+$/, '');
-  const payload = buildLmStudioPayload(questionData, screenshotBase64, settings.lmStudioModel);
-  const raw = await fetchWithRetry(
+  return postLocalChatWithVisionFallback(
     `${baseUrl}/v1/chat/completions`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    },
-    { maxRetries: 0, timeoutMs: 45000 }
+    (img) => buildLmStudioPayload(questionData, img, settings.lmStudioModel),
+    screenshotBase64,
+    (raw) => parseLmStudioResponse(raw, questionData.options, questionData.mode)
   );
-  return parseLmStudioResponse(raw, questionData.options, questionData.mode);
 }
 
 // ---------------------------------------------------------------------------
@@ -1139,7 +1162,7 @@ export async function testOllamaLocal(settings = {}, mode = 'key') {
     };
   } catch (err) {
     const raw = err?.message || 'No se pudo conectar con Ollama';
-    const msg = `Ollama (${baseUrl}): ${raw}. Si da 403/CORS, inicia Ollama con OLLAMA_ORIGINS=*`;
+    const msg = `Ollama (${baseUrl}): ${raw}. Si da 403/CORS, ejecuta en PowerShell: setx OLLAMA_ORIGINS "*" y reinicia Ollama.`;
     return {
       ok: false,
       warning: false,

@@ -20,6 +20,18 @@
       .trim();
   }
 
+  function getCleanElementText(el) {
+    if (!el) return '';
+    if (el.querySelector && el.querySelector('.abde-badge, #abde-floating-root')) {
+      const clone = el.cloneNode(true);
+      clone
+        .querySelectorAll('.abde-badge, #abde-floating-root, script, style, noscript')
+        .forEach((n) => n.remove());
+      return cleanText(clone.innerText || clone.textContent || el.getAttribute?.('aria-label'));
+    }
+    return cleanText(el.innerText || el.textContent || el.getAttribute?.('aria-label'));
+  }
+
   function isStableClass(cls) {
     if (!cls || cls.length > 36) return false;
     if (cls.startsWith('abde-')) return false;
@@ -150,7 +162,7 @@
           commonParent = commonParent.parentElement;
         }
         const container =
-          commonParent?.closest('fieldset, form, .que, .question, [role="listitem"], section, article') ||
+          commonParent?.closest('fieldset, form, .que, .question, .question-card, [role="listitem"], section, article') ||
           commonParent ||
           document.body;
 
@@ -166,7 +178,7 @@
             isElementVisible
           );
           if (items.length >= 2) {
-            const container = group.closest('.que, .question, [role="listitem"], section, article, form') || group.parentElement || group;
+            const container = group.closest('.que, .question, .question-card, [role="listitem"], section, article, form') || group.parentElement || group;
             return { container, optionEls: items };
           }
         }
@@ -251,27 +263,43 @@
     return null;
   }
 
-  function extractQuestionStem(container, optionEls) {
-    if (!container) return '';
-    const clone = container.cloneNode(true);
-    clone.querySelectorAll('#abde-floating-root, .abde-badge, nav, footer, script, style, noscript').forEach((n) => n.remove());
+  function extractStemFromNode(node, optionTexts) {
+    if (!node) return '';
+    const clone = node.cloneNode(true);
+    clone
+      .querySelectorAll('#abde-floating-root, #abde-picker-banner, .abde-badge, nav, aside, footer, script, style, noscript')
+      .forEach((n) => n.remove());
 
-    // Remove option texts from cloned container so the stem stays clean
-    const optionTexts = new Set(optionEls.map((el) => cleanText(el.innerText || el.textContent)));
-    clone.querySelectorAll('label, [role="radio"], [role="checkbox"], [role="option"], button, li, div').forEach((node) => {
-      const t = cleanText(node.innerText || node.textContent);
+    clone.querySelectorAll('label, [role="radio"], [role="checkbox"], [role="option"], button, li, div').forEach((child) => {
+      const t = cleanText(child.innerText || child.textContent);
       if (t && optionTexts.has(t)) {
-        node.remove();
+        child.remove();
       }
     });
 
-    const stem = cleanText(clone.innerText || clone.textContent);
-    if (stem.length >= 8) return stem.slice(0, 8000);
+    return cleanText(clone.innerText || clone.textContent);
+  }
 
-    // Fallback: collect heading/paragraph text inside container
-    const blocks = [...container.querySelectorAll('h1, h2, h3, h4, p, legend, .qtext, .question-text')]
+  function extractQuestionStem(container, optionEls) {
+    if (!container) return '';
+    const optionTexts = new Set(optionEls.map((el) => getCleanElementText(el)).filter(Boolean));
+
+    // Walk up if the immediate option wrapper doesn't contain the question prompt itself
+    let current = container;
+    for (let depth = 0; current && depth < 5; depth++) {
+      const stem = extractStemFromNode(current, optionTexts);
+      if (stem.length >= 8) {
+        return stem.slice(0, 8000);
+      }
+      if (current === document.body) break;
+      current = current.parentElement;
+    }
+
+    // Fallback: collect heading/paragraph text inside container or its parent
+    const fallbackRoot = container.parentElement || container;
+    const blocks = [...fallbackRoot.querySelectorAll('h1, h2, h3, h4, p, legend, .qtext, .question-text, .q-title')]
       .filter((el) => !optionEls.some((o) => o.contains(el) || el.contains(o)))
-      .map((el) => cleanText(el.innerText || el.textContent))
+      .map((el) => getCleanElementText(el))
       .filter(Boolean);
     return blocks.join('\n').slice(0, 8000);
   }
@@ -286,6 +314,7 @@
 
   function extractFrame(savedSelectors) {
     clearOptionTags();
+    ns.clearHighlights?.();
 
     let container = null;
     let optionEls = [];
@@ -324,7 +353,7 @@
 
     for (const el of optionEls) {
       if (uniqueEls.length >= 25) break;
-      const text = cleanText(el.innerText || el.textContent || el.getAttribute('aria-label'));
+      const text = getCleanElementText(el);
       if (!text || seenTexts.has(text)) continue;
       seenTexts.add(text);
       const id = `opt_${options.length}`;

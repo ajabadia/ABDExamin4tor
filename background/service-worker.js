@@ -233,6 +233,8 @@ async function handleAnalyzeTab(senderTab, overrides = {}) {
       }),
     });
 
+  await clearHighlightsForTab(tab.id);
+
   let frameResults = [];
   try {
     frameResults = await runExtract();
@@ -334,8 +336,6 @@ async function handleAnalyzeTab(senderTab, overrides = {}) {
       screenshotWarning = `No se pudo capturar la pantalla (${err?.message || 'error'}). Se analizó solo el texto.`;
     }
   }
-
-  await clearHighlightsForTab(tab.id);
 
   const buildResultSnapshot = (results, pendingEngines = []) => {
     const consensus = computeConsensus(

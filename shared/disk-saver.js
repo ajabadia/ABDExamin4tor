@@ -213,16 +213,6 @@ export function formatAnalysisJson(result, imageFilename = '') {
   return `${JSON.stringify(payload, null, 2)}\n`;
 }
 
-function toUtf8Base64DataUrl(text, mimeType) {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return `data:${mimeType};base64,${btoa(binary)}`;
-}
-
 function base64ToUint8Array(base64) {
   const clean = String(base64 || '').replace(/^data:[^;]+;base64,/, '');
   const binary = atob(clean);
@@ -247,58 +237,43 @@ export async function saveAnalysisToDisk(result, settings = {}) {
     format === 'json'
       ? formatAnalysisJson(result, imageFilename)
       : formatAnalysisMarkdown(result, imageFilename);
-  const mimeType = format === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8';
 
   try {
     const dirHandle = await loadDirectoryHandle();
-    if (dirHandle) {
-      const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
-      if (perm === 'granted') {
-        if (imageFilename && rawImg) {
-          const imgHandle = await dirHandle.getFileHandle(imageFilename, { create: true });
-          const imgWriter = await imgHandle.createWritable();
-          await imgWriter.write(base64ToUint8Array(rawImg));
-          await imgWriter.close();
-        }
-        const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
-        const writable = await fileHandle.createWritable();
-        await writable.write(content);
-        await writable.close();
-        return {
-          ok: true,
-          filename,
-          imageFilename,
-          method: 'fs',
-          dirName: dirHandle.name || '',
-        };
-      }
+    if (!dirHandle) {
+      return {
+        ok: false,
+        needsFolder: true,
+        error: 'Elige una carpeta en Ajustes -> Guardado en disco para guardar sin diálogos.',
+      };
     }
-  } catch {
-    // Fallback to chrome.downloads when direct directory handle is unavailable or unpermitted
-  }
+    const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
+    if (perm !== 'granted') {
+      return {
+        ok: false,
+        needsFolder: true,
+        error: 'Elige una carpeta en Ajustes -> Guardado en disco para guardar sin diálogos.',
+      };
+    }
 
-  try {
-    if (typeof chrome !== 'undefined' && chrome.downloads?.download) {
-      if (imageFilename && rawImg) {
-        const cleanImg = rawImg.replace(/^data:[^;]+;base64,/, '');
-        await chrome.downloads.download({
-          url: `data:${imgMime};base64,${cleanImg}`,
-          filename: `ABDEXamin4tor/${imageFilename}`,
-          saveAs: false,
-          conflictAction: 'uniquify',
-        });
-      }
-      const url = toUtf8Base64DataUrl(content, mimeType);
-      await chrome.downloads.download({
-        url,
-        filename: `ABDEXamin4tor/${filename}`,
-        saveAs: false,
-        conflictAction: 'uniquify',
-      });
-      return { ok: true, filename, imageFilename, method: 'downloads' };
+    if (imageFilename && rawImg) {
+      const imgHandle = await dirHandle.getFileHandle(imageFilename, { create: true });
+      const imgWriter = await imgHandle.createWritable();
+      await imgWriter.write(base64ToUint8Array(rawImg));
+      await imgWriter.close();
     }
-    return { ok: false, error: 'Sin permisos de guardado en disco.' };
+    const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(content);
+    await writable.close();
+    return {
+      ok: true,
+      filename,
+      imageFilename,
+      method: 'fs',
+      dirName: dirHandle.name || '',
+    };
   } catch (err) {
-    return { ok: false, error: err?.message || 'Error al guardar archivo' };
+    return { ok: false, error: err?.message || 'Error al guardar archivo en carpeta' };
   }
 }

@@ -46,7 +46,7 @@ export function renderAnalyzeToolbar(
 
   const canAnalyze = hasGreenEngine(state);
   const primaryHtml = isAnalyzing
-    ? `${svgIcon('refresh', 14)}<span>${escapeHtml(t(lang, 'analyzing'))}</span>`
+    ? `${svgIcon('refresh', 14, 'abde-spin')}<span>${escapeHtml(t(lang, 'analyzing'))}</span>`
     : !canAnalyze
       ? `${svgIcon('settings', 14)}<span>${escapeHtml(t(lang, 'tabSettings'))}</span>`
       : `${svgIcon('zap', 14)}<span>${escapeHtml(t(lang, 'analyzeF8'))}</span>`;

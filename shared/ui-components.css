@@ -47,3 +47,12 @@
 .abde-btn-icon:hover {
   background: #2c2c33;
 }
+
+@keyframes abde-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.abde-spin {
+  animation: abde-spin 0.9s linear infinite;
+}

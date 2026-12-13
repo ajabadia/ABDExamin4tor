@@ -397,12 +397,12 @@ function renderResults(state) {
 
   const pendingNames = (res.pendingEngines || []).map((id) => ENGINES[id]?.shortLabel || id);
   const pendingChipHtml = pendingNames.length
-    ? `<span class="diag-chip">${svgIcon('refresh', 11)} ${escapeHtml(t(lang, 'inProgress', { names: pendingNames.join(', ') }))}</span>`
+    ? `<span class="diag-chip">${svgIcon('refresh', 11, 'abde-spin')} ${escapeHtml(t(lang, 'inProgress', { names: pendingNames.join(', ') }))}</span>`
     : '';
 
   if (pendingNames.length > 0 && c.status === 'error') {
     area.innerHTML = `
-      <div class="empty-box">${svgIcon('refresh', 14)} ${t(lang, 'queryingEngines', { names: escapeHtml(pendingNames.join(', ')) })}</div>
+      <div class="empty-box">${svgIcon('refresh', 14, 'abde-spin')} ${t(lang, 'queryingEngines', { names: escapeHtml(pendingNames.join(', ')) })}</div>
     `;
     return;
   }
@@ -663,6 +663,19 @@ async function maybeSaveResultToDisk(result) {
   }
 }
 
+async function ensureSaveFolderOnGesture() {
+  const perm = await ensureDirectoryPermission().catch(() => ({ ok: false }));
+  if (perm.ok) return true;
+  if (perm.noHandle) {
+    const picked = await pickWorkingDirectory();
+    if (picked.ok) {
+      await saveSettingsPatch({ saveDirName: picked.name });
+      return true;
+    }
+  }
+  return false;
+}
+
 async function triggerAnalyze() {
   if (fullState && !hasGreenEngine(fullState)) {
     switchTab('settings');
@@ -670,7 +683,7 @@ async function triggerAnalyze() {
   }
   if (isAnalyzing) return;
   if (fullState?.settings?.saveToDisk) {
-    await ensureDirectoryPermission().catch(() => {});
+    await ensureSaveFolderOnGesture();
   }
   isAnalyzing = true;
   if (fullState) {
@@ -809,8 +822,8 @@ async function init() {
   document.getElementById('sp-save-disk-toggle').addEventListener('change', async (e) => {
     const checked = e.target.checked;
     if (checked) {
-      const perm = await ensureDirectoryPermission().catch(() => ({ ok: false }));
-      if (perm.noHandle) {
+      const ok = await ensureSaveFolderOnGesture();
+      if (!ok) {
         const statusEl = document.getElementById('sp-disk-status');
         if (statusEl) {
           statusEl.classList.remove('hidden');
@@ -818,7 +831,7 @@ async function init() {
         }
       }
     }
-    saveSettingsPatch({ saveToDisk: checked });
+    await saveSettingsPatch({ saveToDisk: checked });
   });
 
   document.getElementById('sp-save-format').addEventListener('change', (e) => {
@@ -887,7 +900,7 @@ async function init() {
     btn.textContent = '...';
     statusEl.className = 'key-test-status';
     statusEl.classList.remove('hidden');
-    statusEl.innerHTML = `${svgIcon('refresh', 13)}<span>${escapeHtml(t(lang, 'testing'))}</span>`;
+    statusEl.innerHTML = `${svgIcon('refresh', 13, 'abde-spin')}<span>${escapeHtml(t(lang, 'testing'))}</span>`;
 
     try {
       const mode = document.getElementById('sp-test-mode')?.value || 'key';
@@ -944,7 +957,10 @@ async function init() {
     const selectEl = document.getElementById(isOllama ? 'sp-ollama-model' : 'sp-lmstudio-model');
     const url = document.getElementById(isOllama ? 'sp-ollama-url' : 'sp-lmstudio-url').value.trim();
 
-    if (btn) btn.disabled = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = svgIcon('refresh', 13, 'abde-spin');
+    }
     try {
       const res = await chrome.runtime.sendMessage({
         type: MSG.LIST_LOCAL_MODELS,

@@ -21,9 +21,10 @@ const ICON_PATHS = {
   chevronDown: '<polyline points="6 9 12 15 18 9"/>',
 };
 
-export function svgIcon(name, size = 14) {
+export function svgIcon(name, size = 14, extraClass = '') {
   const inner = ICON_PATHS[name] || ICON_PATHS.cpu;
-  return `<svg class="svg-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  const cls = extraClass ? `svg-icon ${extraClass}` : 'svg-icon';
+  return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 }
 
 export function flagSvg(lang, width = 16, height = 11) {
